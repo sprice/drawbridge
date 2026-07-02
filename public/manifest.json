@@ -1,15 +1,15 @@
 {
   "manifest_version": 3,
-  "name": "Rampart for Claude",
+  "name": "Drawbridge",
   "version": "0.1.0",
-  "description": "On-device PII pseudonymization for claude.ai. Real values never leave your machine — Claude sees stable placeholders instead.",
+  "description": "On-device PII pseudonymization for AI chat sites, powered by the Rampart model. Real values never leave your machine. Supports claude.ai.",
   "minimum_chrome_version": "121",
   "background": {
     "service_worker": "background.js"
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Rampart"
+    "default_title": "Drawbridge"
   },
   "permissions": ["storage", "offscreen"],
   "host_permissions": [

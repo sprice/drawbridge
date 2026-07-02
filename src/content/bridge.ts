@@ -4,8 +4,8 @@ import type { Settings } from "../lib/settings";
 // and the isolated-world content script, which is the only side that can
 // reach chrome.runtime.
 
-export const PAGE_SOURCE = "rampart-page";
-export const CONTENT_SOURCE = "rampart-content";
+export const PAGE_SOURCE = "drawbridge-page";
+export const CONTENT_SOURCE = "drawbridge-content";
 
 export type PageToContent =
   | {

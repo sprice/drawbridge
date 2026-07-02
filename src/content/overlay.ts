@@ -1,5 +1,5 @@
-// All Rampart UI is fixed-position elements marked data-rampart, so the
-// reveal observer can skip them and claude.ai's own styles never apply.
+// All Drawbridge UI is fixed-position elements marked data-drawbridge, so
+// the reveal observer can skip them and the host site's styles never apply.
 
 export type ChipState =
   | { readonly kind: "hidden" }
@@ -21,7 +21,7 @@ function ensureHighlightContainer(): HTMLDivElement {
     return highlightContainer;
   }
   const container = document.createElement("div");
-  container.dataset.rampart = "highlights";
+  container.dataset.drawbridge = "highlights";
   container.style.cssText = `position: fixed; inset: 0; pointer-events: none; z-index: ${Z_INDEX};`;
   document.body.append(container);
   highlightContainer = container;
@@ -60,7 +60,7 @@ function ensureChip(): HTMLDivElement {
     return chip;
   }
   const element = document.createElement("div");
-  element.dataset.rampart = "chip";
+  element.dataset.drawbridge = "chip";
   element.style.cssText = [
     "position: fixed",
     "display: none",
@@ -98,11 +98,11 @@ export function setChip(state: ChipState, anchor: DOMRect | null): void {
     error: ["rgba(226, 75, 74, 0.15)", "rgb(163, 45, 45)"],
   };
   const labels: Record<Exclude<ChipState["kind"], "hidden">, string> = {
-    off: "Rampart off",
-    clean: "Rampart · no PII detected",
-    loading: "Rampart · loading model…",
+    off: "Drawbridge off",
+    clean: "Drawbridge · no PII detected",
+    loading: "Drawbridge · loading model…",
     found: "", // set below with the live count
-    error: "Rampart · scan failed",
+    error: "Drawbridge · scan failed",
   };
 
   const [background, color] = styles[state.kind];
@@ -110,10 +110,10 @@ export function setChip(state: ChipState, anchor: DOMRect | null): void {
   element.style.color = color;
   element.textContent =
     state.kind === "found"
-      ? `Rampart · ${state.count} will be protected`
+      ? `Drawbridge · ${state.count} will be protected`
       : labels[state.kind];
   element.title =
-    "Rampart pseudonymizes detected PII on-device before your message is sent. Claude sees stable placeholder tokens instead of real values.";
+    "Drawbridge pseudonymizes detected PII on-device (via the Rampart model) before your message is sent. The site sees stable placeholder tokens instead of real values.";
 
   element.style.display = "inline-flex";
   element.style.left = "auto";
@@ -125,11 +125,11 @@ let bannerTimer: ReturnType<typeof setTimeout> | undefined;
 
 export function showBanner(message: string): void {
   let banner = document.querySelector<HTMLDivElement>(
-    '[data-rampart="banner"]'
+    '[data-drawbridge="banner"]'
   );
   if (!banner) {
     banner = document.createElement("div");
-    banner.dataset.rampart = "banner";
+    banner.dataset.drawbridge = "banner";
     banner.style.cssText = [
       "position: fixed",
       "top: 16px",

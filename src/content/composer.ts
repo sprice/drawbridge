@@ -1,6 +1,8 @@
-// claude.ai's composer is a ProseMirror contenteditable. Its DOM must never
-// be mutated by us (ProseMirror owns it and typing breaks), so highlighting
-// works off text extraction + client rects and draws in our own overlay.
+// Chat composers are contenteditables owned by the site's editor framework
+// (ProseMirror on claude.ai), so their DOM must never be mutated by us —
+// typing breaks. Highlighting works off text extraction + client rects and
+// draws in our own overlay. Finding the composer is the site adapter's job;
+// these helpers are site-agnostic.
 
 export interface TextSegment {
   readonly node: Text;
@@ -24,14 +26,6 @@ const BLOCK_TAGS = new Set([
   "H2",
   "H3",
 ]);
-
-export function findComposer(): HTMLElement | null {
-  return (
-    document.querySelector<HTMLElement>(
-      'div.ProseMirror[contenteditable="true"]'
-    ) ?? document.querySelector<HTMLElement>('[contenteditable="true"]')
-  );
-}
 
 /**
  * Flatten the composer to plain text the way the model will see it (blocks

@@ -1,8 +1,8 @@
 {
-  "name": "rampart-extension",
+  "name": "drawbridge-extension",
   "version": "0.1.0",
   "private": true,
-  "description": "Chrome extension that pseudonymizes PII on claude.ai using the on-device Rampart model",
+  "description": "Drawbridge: on-device PII pseudonymization for AI chat sites, powered by the Rampart model. claude.ai is the first supported site.",
   "type": "module",
   "scripts": {
     "build": "node build.mjs",

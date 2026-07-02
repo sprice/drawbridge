@@ -1,5 +1,5 @@
 import { fireAndForget } from "./lib/async";
-import { isRampartRequest } from "./lib/messages";
+import { isDrawbridgeRequest } from "./lib/messages";
 
 const OFFSCREEN_URL = "offscreen.html";
 
@@ -15,7 +15,7 @@ async function ensureOffscreen(): Promise<void> {
       url: OFFSCREEN_URL,
       reasons: [chrome.offscreen.Reason.WORKERS],
       justification:
-        "Hosts the on-device Rampart PII model so text can be scrubbed before it leaves the machine.",
+        "Hosts the on-device PII model (Rampart) so text can be scrubbed before it leaves the machine.",
     });
   } catch (error) {
     // A concurrent caller can win the race; a duplicate-document error means
@@ -44,7 +44,7 @@ chrome.runtime.onStartup.addListener(() => {
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (!isRampartRequest(message) || message.target !== "background") {
+  if (!isDrawbridgeRequest(message) || message.target !== "background") {
     return false;
   }
   fireAndForget(

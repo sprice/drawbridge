@@ -6,6 +6,7 @@ import {
   onSettingsChanged,
   type Settings,
 } from "../lib/settings";
+import { adapterForHost } from "../sites";
 import {
   CONTENT_SOURCE,
   type ContentToPage,
@@ -15,7 +16,6 @@ import {
 import {
   type ExtractedText,
   extractComposerText,
-  findComposer,
   rectsForSpan,
 } from "./composer";
 import {
@@ -28,7 +28,8 @@ import { startRevealObserver } from "./reveal";
 
 const SCAN_DEBOUNCE_MS = 300;
 const COMPOSER_POLL_MS = 1000;
-const CONVERSATION_PATTERN = /\/chat\/([0-9a-f-]{8,})/;
+
+const adapter = adapterForHost(window.location.host);
 
 let settings: Settings = DEFAULT_SETTINGS;
 let composer: HTMLElement | null = null;
@@ -37,7 +38,7 @@ let scanTimer: ReturnType<typeof setTimeout> | undefined;
 let repositionQueued = false;
 
 function getConversationId(): string | null {
-  return CONVERSATION_PATTERN.exec(window.location.pathname)?.[1] ?? null;
+  return adapter?.conversationId(window.location.pathname) ?? null;
 }
 
 function postToPage(message: ContentToPage): void {
@@ -119,7 +120,7 @@ function reposition(): void {
 }
 
 function attachComposer(): void {
-  const found = findComposer();
+  const found = adapter?.findComposer() ?? null;
   if (found === composer || !found) {
     return;
   }
@@ -139,8 +140,8 @@ function relayProtectRequests(): void {
     }
     if (data.kind === "blocked") {
       showBanner(
-        "Rampart blocked this message: the PII scan did not complete. " +
-          "Check the Rampart popup for model status, or disable blocking there."
+        "Drawbridge blocked this message: the PII scan did not complete. " +
+          "Check the Drawbridge popup for model status, or disable blocking there."
       );
       setChip({ kind: "error" }, composer?.getBoundingClientRect() ?? null);
       return;
@@ -172,6 +173,9 @@ function relayProtectRequests(): void {
 }
 
 async function init(): Promise<void> {
+  if (!adapter) {
+    return;
+  }
   settings = await loadSettings();
   pushSettings();
   onSettingsChanged((next) => {
@@ -183,7 +187,7 @@ async function init(): Promise<void> {
   relayProtectRequests();
   startRevealObserver(getConversationId);
 
-  // Warm the model as soon as the user is on claude.ai at all, so the first
+  // Warm the model as soon as the user is on a supported site, so the first
   // send never waits for a cold load.
   const warmup = (await chrome.runtime
     .sendMessage({ target: "background", kind: "warmup" })

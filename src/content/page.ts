@@ -1,4 +1,5 @@
 import type { Settings } from "../lib/settings";
+import { adapterForHost } from "../sites";
 import {
   CONTENT_SOURCE,
   type ContentToPage,
@@ -7,19 +8,19 @@ import {
 } from "./bridge";
 
 // Runs in the page's MAIN world. This is the enforcement point: whatever the
-// composer UI showed, nothing reaches claude.ai's completion endpoint without
-// passing through protect() — including message edits and retries.
+// composer UI showed, no outbound message reaches the site's API without
+// passing through protect() — including message edits and retries. All
+// site-specific knowledge (endpoints, body shape) lives in the adapter.
 
-const COMPLETION_PATTERN =
-  /\/api\/organizations\/[^/]+\/chat_conversations\/([^/]+)\/(?:completion|retry_completion)/;
 const PROTECT_TIMEOUT_MS = 20_000;
 
-type PatchedWindow = Window & { __rampartPatched?: boolean };
+type PatchedWindow = Window & { __drawbridgePatched?: boolean };
 
 const patchedWindow = window as PatchedWindow;
+const adapter = adapterForHost(window.location.host);
 
-if (!patchedWindow.__rampartPatched) {
-  patchedWindow.__rampartPatched = true;
+if (adapter && !patchedWindow.__drawbridgePatched) {
+  patchedWindow.__drawbridgePatched = true;
 
   let settings: Settings = { enabled: true, blockOnFailure: true };
   let nextRequestId = 1;
@@ -105,21 +106,6 @@ if (!patchedWindow.__rampartPatched) {
     return null;
   };
 
-  const parsePrompt = (
-    bodyText: string
-  ): { parsed: Record<string, unknown>; prompt: string } | null => {
-    try {
-      const parsed = JSON.parse(bodyText) as Record<string, unknown>;
-      const prompt = parsed.prompt;
-      if (typeof prompt === "string" && prompt.length > 0) {
-        return { parsed, prompt };
-      }
-      return null;
-    } catch {
-      return null;
-    }
-  };
-
   const requestUrl = (input: RequestInfo | URL): string => {
     if (typeof input === "string") {
       return input;
@@ -140,31 +126,34 @@ if (!patchedWindow.__rampartPatched) {
     const method = (
       init?.method ?? (input instanceof Request ? input.method : "GET")
     ).toUpperCase();
-    const match = COMPLETION_PATTERN.exec(url);
-    if (!match || method !== "POST") {
+    if (!adapter.isProtectedEndpoint(url, method)) {
       return await originalFetch(input, init);
     }
-    const conversationId = match[1] ?? "unknown";
 
     const bodyText = await readBody(input, init).catch(() => null);
-    const body = bodyText === null ? null : parsePrompt(bodyText);
-    if (!body) {
+    const target =
+      bodyText === null ? null : adapter.protectTarget(url, bodyText);
+    if (!target) {
       return await originalFetch(input, init);
     }
 
+    let protectedPrompt: string;
     try {
-      body.parsed.prompt = await requestProtect(conversationId, body.prompt);
+      protectedPrompt = await requestProtect(
+        target.conversationId,
+        target.prompt
+      );
     } catch (error) {
       if (settings.blockOnFailure) {
         notifyBlocked(String(error));
         throw new TypeError(
-          "Rampart blocked this request: the PII scan did not complete."
+          "Drawbridge blocked this request: the PII scan did not complete."
         );
       }
       return await originalFetch(input, init);
     }
 
-    const nextBody = JSON.stringify(body.parsed);
+    const nextBody = target.buildBody(protectedPrompt);
     if (typeof init?.body === "string") {
       return await originalFetch(input, { ...init, body: nextBody });
     }

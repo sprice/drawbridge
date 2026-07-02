@@ -12,11 +12,11 @@ import {
   type TokenClassifier,
 } from "@nationaldesignstudio/rampart";
 import {
+  type DrawbridgeRequest,
   type EntitySpan,
-  isRampartRequest,
+  isDrawbridgeRequest,
   type ModelState,
   type ProtectResponse,
-  type RampartRequest,
   type RevealResponse,
   type ScanResponse,
   type StatusResponse,
@@ -130,7 +130,7 @@ async function status(): Promise<StatusResponse> {
   };
 }
 
-async function handle(request: RampartRequest): Promise<unknown> {
+async function handle(request: DrawbridgeRequest): Promise<unknown> {
   switch (request.kind) {
     case "warmup":
       await getClassifier();
@@ -149,7 +149,7 @@ async function handle(request: RampartRequest): Promise<unknown> {
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (!isRampartRequest(message) || message.target !== "offscreen") {
+  if (!isDrawbridgeRequest(message) || message.target !== "offscreen") {
     return false;
   }
   handle(message)

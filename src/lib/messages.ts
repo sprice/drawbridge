@@ -27,7 +27,7 @@ export type RevealRequest = Routed<{
 }>;
 export type StatusRequest = Routed<{ readonly kind: "status" }>;
 
-export type RampartRequest =
+export type DrawbridgeRequest =
   | WarmupRequest
   | ScanRequest
   | ProtectRequest
@@ -61,7 +61,9 @@ export type StatusResponse =
     }
   | Failure;
 
-export function isRampartRequest(value: unknown): value is RampartRequest {
+export function isDrawbridgeRequest(
+  value: unknown
+): value is DrawbridgeRequest {
   if (typeof value !== "object" || value === null) {
     return false;
   }

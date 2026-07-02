@@ -2,11 +2,11 @@ import { PLACEHOLDER_PATTERN } from "@nationaldesignstudio/rampart";
 import { fireAndForget } from "../lib/async";
 import type { RevealResponse } from "../lib/messages";
 
-// Rehydrates placeholder tokens in rendered messages: Claude's streamed
-// replies echo tokens like [GIVEN_NAME_1], and after a reload the server's
-// copy of the user's own messages contains them too. Text nodes are swapped
-// in place — no wrapper elements — so React reconciliation has nothing to
-// fight with.
+// Rehydrates placeholder tokens in rendered messages: the assistant's
+// streamed replies echo tokens like [GIVEN_NAME_1], and after a reload the
+// server's copy of the user's own messages contains them too. Text nodes are
+// swapped in place — no wrapper elements — so the site's React reconciliation
+// has nothing to fight with.
 
 const freshPattern = (): RegExp => new RegExp(PLACEHOLDER_PATTERN.source, "g");
 
@@ -18,7 +18,7 @@ function isExcluded(node: Text): boolean {
   const parent = node.parentElement;
   return (
     parent !== null &&
-    parent.closest('[contenteditable="true"], [data-rampart]') !== null
+    parent.closest('[contenteditable="true"], [data-drawbridge]') !== null
   );
 }
 
