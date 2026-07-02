@@ -110,7 +110,9 @@ export function setChip(state: ChipState, anchor: DOMRect | null): void {
   element.style.color = color;
   element.textContent =
     state.kind === "found"
-      ? `Drawbridge • ${state.count} items protected`
+      ? `Drawbridge • ${state.count} ${
+          state.count === 1 ? "item" : "items"
+        } protected`
       : labels[state.kind];
   element.title =
     "Drawbridge pseudonymizes detected PII on-device (via the Rampart model) before your message is sent. The site sees stable placeholder tokens instead of real values.";
@@ -122,7 +124,7 @@ export function setChip(state: ChipState, anchor: DOMRect | null): void {
   element.style.left = "auto";
   element.style.top = "auto";
   element.style.right = `${Math.max(8, window.innerWidth - anchor.right)}px`;
-  element.style.bottom = `${Math.max(8, window.innerHeight - anchor.top + 20)}px`;
+  element.style.bottom = `${Math.max(8, window.innerHeight - anchor.top + 26)}px`;
 }
 
 let bannerTimer: ReturnType<typeof setTimeout> | undefined;
