@@ -2,61 +2,171 @@ import { PLACEHOLDER_PATTERN } from "@nationaldesignstudio/rampart";
 import { fireAndForget } from "../lib/async";
 import type { RevealResponse } from "../lib/messages";
 
-// Rehydrates placeholder tokens in rendered messages: the assistant's
-// streamed replies echo tokens like [GIVEN_NAME_1], and after a reload the
-// server's copy of the user's own messages contains them too. Text nodes are
-// swapped in place — no wrapper elements — so the site's React reconciliation
-// has nothing to fight with.
+// Two transforms on rendered messages, both swapping text in place (no wrapper
+// elements) so the site's React reconciliation has nothing to fight with:
+//  - Reveal: assistant replies echo tokens like [GIVEN_NAME_1]; restore the
+//    real values so replies read naturally.
+//  - Mask: the user's own message bubbles first render the real text they
+//    typed (optimistically, before the server's tokenized copy arrives);
+//    replace the real values with their tokens so the user only ever sees the
+//    redaction, never their raw PII.
 
 const freshPattern = (): RegExp => new RegExp(PLACEHOLDER_PATTERN.source, "g");
 
-// Remembers the last data we wrote (or decided not to change) per node, so a
-// token the session table can't resolve doesn't loop through reveal forever.
+// Composer + our own UI: never touched by either transform.
+const NEVER_TOUCH = '[contenteditable="true"], [data-drawbridge]';
+
+// Nodes we've written (or decided not to change), so we don't reprocess them.
 const processed = new WeakMap<Text, string>();
 
-// Text inside these is never revealed: the composer and our own UI, plus any
-// site-specific "keep tokens visible" containers (e.g. the user's own sent
-// messages). Set once by startRevealObserver.
-let exclusionSelector = '[contenteditable="true"], [data-drawbridge]';
+// Per-conversation value -> token map for masking user messages, populated at
+// send time from the (raw, tokenized) pair the protect round-trip produced.
+const maskByConversation = new Map<string, Map<string, string>>();
 
-function isExcluded(node: Text): boolean {
+// Container selector whose tokens stay visible and whose real values get masked
+// (the user's own messages). Set by startRevealObserver.
+let keepTokensSelector: string | undefined;
+
+function matchesSelector(node: Text, selector: string): boolean {
   const parent = node.parentElement;
-  return parent !== null && parent.closest(exclusionSelector) !== null;
+  return parent !== null && parent.closest(selector) !== null;
 }
 
-function shouldReveal(node: Text): boolean {
-  if (!node.isConnected || isExcluded(node)) {
-    return false;
+function isUserMessage(node: Text): boolean {
+  return (
+    keepTokensSelector !== undefined &&
+    matchesSelector(node, keepTokensSelector)
+  );
+}
+
+// Align the raw text with its tokenized form to recover value -> token pairs:
+// the non-PII literals are identical in both, so the gaps in raw that line up
+// with tokens in tokenized are the real values.
+function deriveMaskPairs(raw: string, tokenized: string): [string, string][] {
+  const pattern = freshPattern();
+  const literals: string[] = [];
+  const tokens: string[] = [];
+  let last = 0;
+  let match = pattern.exec(tokenized);
+  while (match !== null) {
+    literals.push(tokenized.slice(last, match.index));
+    tokens.push(match[0]);
+    last = match.index + match[0].length;
+    match = pattern.exec(tokenized);
   }
-  if (processed.get(node) === node.data) {
-    return false;
+  literals.push(tokenized.slice(last));
+
+  const firstLiteral = literals[0] ?? "";
+  if (!raw.startsWith(firstLiteral)) {
+    return [];
   }
-  return freshPattern().test(node.data);
+  const pairs: [string, string][] = [];
+  let pos = firstLiteral.length;
+  for (let i = 0; i < tokens.length; i += 1) {
+    const nextLiteral = literals[i + 1] ?? "";
+    let end: number;
+    if (nextLiteral.length === 0) {
+      if (i !== tokens.length - 1) {
+        return [];
+      }
+      end = raw.length;
+    } else {
+      end = raw.indexOf(nextLiteral, pos);
+      if (end === -1) {
+        return [];
+      }
+    }
+    const token = tokens[i];
+    if (token !== undefined) {
+      pairs.push([raw.slice(pos, end), token]);
+    }
+    pos = end + nextLiteral.length;
+  }
+  return pairs;
+}
+
+function maskNode(node: Text, map: Map<string, string>): void {
+  let data = node.data;
+  // Longest values first so a short value can't corrupt a longer one or a token.
+  const values = Array.from(map.keys()).sort((a, b) => b.length - a.length);
+  for (const value of values) {
+    const token = map.get(value);
+    if (token !== undefined && value.length > 0 && data.includes(value)) {
+      data = data.split(value).join(token);
+    }
+  }
+  if (data !== node.data) {
+    node.data = data;
+  }
+}
+
+function maskContainer(container: Element, map: Map<string, string>): void {
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  let current = walker.nextNode();
+  while (current) {
+    maskNode(current as Text, map);
+    current = walker.nextNode();
+  }
+}
+
+// Record a completed protection so the user's rendered message can be masked.
+// Called from the content script when a send's protect round-trip returns.
+export function noteProtected(
+  conversationId: string,
+  raw: string,
+  tokenized: string
+): void {
+  const pairs = deriveMaskPairs(raw, tokenized);
+  if (pairs.length === 0) {
+    return;
+  }
+  let map = maskByConversation.get(conversationId);
+  if (!map) {
+    map = new Map();
+    maskByConversation.set(conversationId, map);
+  }
+  for (const [value, token] of pairs) {
+    map.set(value, token);
+  }
+  if (keepTokensSelector) {
+    for (const container of document.querySelectorAll(keepTokensSelector)) {
+      maskContainer(container, map);
+    }
+  }
 }
 
 export function startRevealObserver(
   getConversationId: () => string | null,
-  keepTokensSelector?: string
+  keepTokens?: string
 ): void {
-  if (keepTokensSelector) {
-    exclusionSelector = `${exclusionSelector}, ${keepTokensSelector}`;
-  }
-  // Each pending node is pinned to the conversation that was active when it
-  // was enqueued. Placeholder numbering restarts per conversation, so
-  // [GIVEN_NAME_1] means different people in different chats; revealing a
-  // node against the wrong conversation's table would write one chat's real
-  // value into another chat's message. Pinning keeps each node resolving
-  // against its own conversation even after an SPA navigation.
+  keepTokensSelector = keepTokens;
+
+  // Each pending reveal node is pinned to the conversation active when it was
+  // enqueued. Placeholder numbering restarts per conversation, so [GIVEN_NAME_1]
+  // means different people in different chats; resolving against the wrong one
+  // would write one chat's value into another. Pinning survives SPA navigation.
   const pinned = new Map<Text, string>();
   let scheduled = false;
   // Consecutive failed flushes. A dead service worker or offscreen-boot race
   // makes reveal transiently fail; retry a bounded number of times rather than
-  // dropping the nodes (placeholders would otherwise stay on screen forever)
-  // or spinning on a permanently broken channel.
+  // dropping the nodes or spinning on a permanently broken channel.
   let failedFlushes = 0;
   const MAX_FLUSH_RETRIES = 6;
 
-  // Returns true if the reveal succeeded (nodes may then be released).
+  const isRevealTarget = (node: Text): boolean => {
+    if (
+      !node.isConnected ||
+      matchesSelector(node, NEVER_TOUCH) ||
+      isUserMessage(node)
+    ) {
+      return false;
+    }
+    if (processed.get(node) === node.data) {
+      return false;
+    }
+    return freshPattern().test(node.data);
+  };
+
   const revealGroup = async (
     conversationId: string,
     nodes: readonly Text[]
@@ -92,7 +202,7 @@ export function startRevealObserver(
     scheduled = false;
     const groups = new Map<string, Text[]>();
     for (const [node, conversationId] of pinned) {
-      if (shouldReveal(node)) {
+      if (isRevealTarget(node)) {
         const group = groups.get(conversationId) ?? [];
         group.push(node);
         groups.set(conversationId, group);
@@ -118,10 +228,9 @@ export function startRevealObserver(
       failedFlushes = 0;
       return;
     }
-    // Re-pin the still-relevant nodes and retry with backoff.
     for (const result of failed) {
       for (const node of result.nodes) {
-        if (shouldReveal(node)) {
+        if (isRevealTarget(node)) {
           pinned.set(node, result.conversationId);
         }
       }
@@ -139,14 +248,23 @@ export function startRevealObserver(
     }, delayMs);
   };
 
-  const enqueue = (node: Text): void => {
-    if (!shouldReveal(node)) {
+  const process = (node: Text): void => {
+    if (!node.isConnected || matchesSelector(node, NEVER_TOUCH)) {
       return;
     }
     const conversationId = getConversationId();
+    if (isUserMessage(node)) {
+      if (conversationId !== null) {
+        const map = maskByConversation.get(conversationId);
+        if (map) {
+          maskNode(node, map);
+        }
+      }
+      return;
+    }
     // Without a conversation there is no table to resolve against; drop the
     // node rather than guess. It re-enqueues on the next mutation.
-    if (conversationId === null) {
+    if (conversationId === null || !isRevealTarget(node)) {
       return;
     }
     pinned.set(node, conversationId);
@@ -155,13 +273,13 @@ export function startRevealObserver(
 
   const collect = (root: Node): void => {
     if (root instanceof Text) {
-      enqueue(root);
+      process(root);
       return;
     }
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     let current = walker.nextNode();
     while (current) {
-      enqueue(current as Text);
+      process(current as Text);
       current = walker.nextNode();
     }
   };
@@ -172,7 +290,7 @@ export function startRevealObserver(
         mutation.type === "characterData" &&
         mutation.target instanceof Text
       ) {
-        enqueue(mutation.target);
+        process(mutation.target);
       }
       for (const added of Array.from(mutation.addedNodes)) {
         collect(added);

@@ -24,7 +24,7 @@ import {
   setChip,
   showBanner,
 } from "./overlay";
-import { startRevealObserver } from "./reveal";
+import { noteProtected, startRevealObserver } from "./reveal";
 
 const SCAN_DEBOUNCE_MS = 300;
 const COMPOSER_POLL_MS = 1000;
@@ -227,6 +227,11 @@ function relayProtectRequests(): void {
             );
           }
           response = { ok: false, error: message };
+        }
+        if (response.ok) {
+          // Mask the user's own rendered message so the real values they typed
+          // are replaced by tokens before (and after) claude.ai reconciles it.
+          noteProtected(data.conversationId, data.text, response.text);
         }
         postToPage({
           source: CONTENT_SOURCE,
