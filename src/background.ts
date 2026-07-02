@@ -1,9 +1,10 @@
 import { fireAndForget } from "./lib/async";
-import { isDrawbridgeRequest } from "./lib/messages";
+import { type DrawbridgeRequest, isDrawbridgeRequest } from "./lib/messages";
 
 const OFFSCREEN_URL = "offscreen.html";
 const OFFSCREEN_RETRY_MS = 150;
 const OFFSCREEN_MAX_TRIES = 20;
+const PROTECTED_COUNT_KEY = "protectedCount";
 
 async function ensureOffscreen(): Promise<void> {
   const contexts = await chrome.runtime.getContexts({
@@ -133,6 +134,45 @@ chrome.runtime.onStartup.addListener(() => {
   fireAndForget(warmup());
 });
 
+// The persisted "items protected" counter lives here, not in the offscreen
+// document, because offscreen documents only get chrome.runtime — not
+// chrome.storage. Serialize the read-modify-write so concurrent protects
+// don't clobber each other's increments within one worker lifetime.
+let countUpdate: Promise<void> = Promise.resolve();
+
+async function getProtectedCount(): Promise<number> {
+  const stored = await chrome.storage.local.get(PROTECTED_COUNT_KEY);
+  return (stored[PROTECTED_COUNT_KEY] as number | undefined) ?? 0;
+}
+
+function bumpProtectedCount(delta: number): Promise<void> {
+  countUpdate = countUpdate.then(async () => {
+    const current = await getProtectedCount();
+    await chrome.storage.local.set({ [PROTECTED_COUNT_KEY]: current + delta });
+  });
+  return countUpdate;
+}
+
+async function handleRequest(message: DrawbridgeRequest): Promise<unknown> {
+  const response = await sendToOffscreen(message);
+  if (typeof response !== "object" || response === null) {
+    return response;
+  }
+  const result = response as { ok?: boolean; placeholders?: unknown };
+  if (message.kind === "status" && result.ok === true) {
+    return { ...result, protectedCount: await getProtectedCount() };
+  }
+  if (
+    message.kind === "protect" &&
+    result.ok === true &&
+    Array.isArray(result.placeholders) &&
+    result.placeholders.length > 0
+  ) {
+    await bumpProtectedCount(result.placeholders.length);
+  }
+  return response;
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!isDrawbridgeRequest(message) || message.target !== "background") {
     return false;
@@ -140,7 +180,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   fireAndForget(
     (async () => {
       try {
-        sendResponse(await sendToOffscreen(message));
+        sendResponse(await handleRequest(message));
       } catch (error) {
         sendResponse({ ok: false, error: String(error) });
       }

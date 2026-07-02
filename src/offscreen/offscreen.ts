@@ -41,8 +41,6 @@ if (wasmBackend) {
   wasmBackend.numThreads = 1;
 }
 
-const PROTECTED_COUNT_KEY = "protectedCount";
-
 // After a load failure, wait this long before trying again, so a down model
 // (offline, HF blocked) doesn't trigger a fresh pipeline load on every
 // debounced scan keystroke.
@@ -129,28 +127,12 @@ async function scan(text: string): Promise<ScanResponse> {
   return { ok: true, spans };
 }
 
-// Serialize the read-modify-write so concurrent protects (multiple tabs) don't
-// clobber each other's increments.
-let countUpdate: Promise<void> = Promise.resolve();
-
-function bumpProtectedCount(delta: number): Promise<void> {
-  countUpdate = countUpdate.then(async () => {
-    const stored = await chrome.storage.local.get(PROTECTED_COUNT_KEY);
-    const current = (stored[PROTECTED_COUNT_KEY] as number | undefined) ?? 0;
-    await chrome.storage.local.set({ [PROTECTED_COUNT_KEY]: current + delta });
-  });
-  return countUpdate;
-}
-
 async function protect(
   conversationId: string,
   text: string
 ): Promise<ProtectResponse> {
   const guard = await guardFor(conversationId);
   const result = await guard.protect(text);
-  if (result.placeholders.length > 0) {
-    await bumpProtectedCount(result.placeholders.length);
-  }
   return { ok: true, text: result.text, placeholders: result.placeholders };
 }
 
@@ -162,13 +144,15 @@ async function reveal(
   return { ok: true, texts: texts.map((text) => guard.reveal(text)) };
 }
 
-async function status(): Promise<StatusResponse> {
-  const stored = await chrome.storage.local.get(PROTECTED_COUNT_KEY);
+// Offscreen documents only get chrome.runtime, not chrome.storage, so the
+// persisted counter lives in the background service worker; it fills in the
+// real value. This just reports model state.
+function status(): StatusResponse {
   return {
     ok: true,
     model: modelState,
     device: activeDevice,
-    protectedCount: (stored[PROTECTED_COUNT_KEY] as number | undefined) ?? 0,
+    protectedCount: 0,
   };
 }
 
@@ -184,7 +168,7 @@ async function handle(request: DrawbridgeRequest): Promise<unknown> {
     case "reveal":
       return await reveal(request.conversationId, request.texts);
     case "status":
-      return await status();
+      return status();
     default:
       return { ok: false, error: "unknown request kind" };
   }
