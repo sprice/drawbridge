@@ -158,6 +158,34 @@ function attachComposer(): void {
   fireAndForget(runScan());
 }
 
+// Reconcile the UI with the composer's current text on a timer. Input events
+// are the fast path, but if one is missed (or claude.ai mutates the composer
+// without one), this makes an emptied composer clear its highlights/chip and a
+// changed composer re-scan, so state never gets stuck.
+function reconcile(): void {
+  if (!composer?.isConnected) {
+    return;
+  }
+  const { text } = extractComposerText(composer);
+  if (text.trim().length === 0) {
+    if (lastSpans.spans.length > 0 || scanFailed || lastScannedText !== "") {
+      lastSpans = { ok: true, spans: [] };
+      lastScannedText = "";
+      scanFailed = false;
+      paint({ text: "", segments: [] });
+    }
+    return;
+  }
+  if (text !== lastScannedText) {
+    scheduleScan();
+  }
+}
+
+function pollTick(): void {
+  attachComposer();
+  reconcile();
+}
+
 function relayProtectRequests(): void {
   window.addEventListener("message", (event) => {
     if (event.source !== window) {
@@ -229,7 +257,7 @@ async function init(): Promise<void> {
   startRevealObserver(getConversationId);
 
   attachComposer();
-  setInterval(attachComposer, COMPOSER_POLL_MS);
+  setInterval(pollTick, COMPOSER_POLL_MS);
   window.addEventListener("scroll", reposition, true);
   window.addEventListener("resize", reposition);
 

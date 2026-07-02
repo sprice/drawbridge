@@ -7,6 +7,7 @@ import {
   loadNerClassifier,
   mergeSpans,
   type NerDetector,
+  type Span,
   shouldRedact,
   type TokenClassifier,
 } from "@nationaldesignstudio/rampart";
@@ -94,6 +95,32 @@ function getClassifier(): Promise<TokenClassifier> {
   return classifierPromise;
 }
 
+const WHITESPACE = new Set([" ", "\t", "\r", "\n"]);
+
+// A single PII entity should not span a hard line break. The model sometimes
+// over-captures across a newline — e.g. "Price\nYour" as one surname — which
+// then redacts the following word and corrupts the sentence. Trim each span at
+// its first newline, dropping any trailing whitespace, so only the real
+// on-line entity remains.
+function trimSpansAtNewline(text: string, spans: readonly Span[]): Span[] {
+  const trimmed: Span[] = [];
+  for (const span of spans) {
+    const newlineOffset = text.slice(span.start, span.end).indexOf("\n");
+    if (newlineOffset === -1) {
+      trimmed.push(span);
+      continue;
+    }
+    let end = span.start + newlineOffset;
+    while (end > span.start && WHITESPACE.has(text.charAt(end - 1))) {
+      end -= 1;
+    }
+    if (end > span.start) {
+      trimmed.push({ ...span, end, text: text.slice(span.start, end) });
+    }
+  }
+  return trimmed;
+}
+
 // Resolves to [] when the model is unavailable rather than throwing, so
 // guard.protect() still applies its synchronous heuristic layer (SSN, card,
 // email, phone, IP). Enforcement degrades to structured-PII-only instead of
@@ -101,7 +128,10 @@ function getClassifier(): Promise<TokenClassifier> {
 // error. Contextual PII (names, addresses) is missed while the model is down.
 const nerDetector: NerDetector = async (text) => {
   try {
-    return await detectNer(text, await getClassifier());
+    return trimSpansAtNewline(
+      text,
+      await detectNer(text, await getClassifier())
+    );
   } catch {
     return [];
   }
