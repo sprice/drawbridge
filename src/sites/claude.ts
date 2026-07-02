@@ -64,5 +64,8 @@ export const claudeAdapter: SiteAdapter = {
     CONVERSATION_PATTERN.exec(pathname)?.[1] ?? null,
   isProtectedEndpoint: (url, method) =>
     method === "POST" && COMPLETION_PATTERN.test(url),
+  // Keep placeholder tokens visible in the user's own message bubbles so the
+  // redaction is visible; assistant replies are still revealed.
+  keepTokensSelector: '[data-testid="user-message"]',
   protectDecision,
 };

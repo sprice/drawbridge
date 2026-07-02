@@ -14,12 +14,14 @@ const freshPattern = (): RegExp => new RegExp(PLACEHOLDER_PATTERN.source, "g");
 // token the session table can't resolve doesn't loop through reveal forever.
 const processed = new WeakMap<Text, string>();
 
+// Text inside these is never revealed: the composer and our own UI, plus any
+// site-specific "keep tokens visible" containers (e.g. the user's own sent
+// messages). Set once by startRevealObserver.
+let exclusionSelector = '[contenteditable="true"], [data-drawbridge]';
+
 function isExcluded(node: Text): boolean {
   const parent = node.parentElement;
-  return (
-    parent !== null &&
-    parent.closest('[contenteditable="true"], [data-drawbridge]') !== null
-  );
+  return parent !== null && parent.closest(exclusionSelector) !== null;
 }
 
 function shouldReveal(node: Text): boolean {
@@ -33,8 +35,12 @@ function shouldReveal(node: Text): boolean {
 }
 
 export function startRevealObserver(
-  getConversationId: () => string | null
+  getConversationId: () => string | null,
+  keepTokensSelector?: string
 ): void {
+  if (keepTokensSelector) {
+    exclusionSelector = `${exclusionSelector}, ${keepTokensSelector}`;
+  }
   // Each pending node is pinned to the conversation that was active when it
   // was enqueued. Placeholder numbering restarts per conversation, so
   // [GIVEN_NAME_1] means different people in different chats; revealing a

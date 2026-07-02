@@ -40,6 +40,13 @@ export interface SiteAdapter {
    * endpoints that can carry an outbound message.
    */
   readonly isProtectedEndpoint: (url: string, method: string) => boolean;
+  /**
+   * CSS selector for containers whose placeholder tokens should stay visible
+   * instead of being revealed — e.g. the user's own sent messages, so they can
+   * see that redaction happened. Reveal skips text inside these; assistant
+   * replies (outside the selector) are still restored to real values.
+   */
+  readonly keepTokensSelector?: string;
   /** Human-readable site name, e.g. "claude.ai". */
   readonly label: string;
   /** Whether this adapter handles the given hostname. */

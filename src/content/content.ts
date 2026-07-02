@@ -254,7 +254,7 @@ async function init(): Promise<void> {
   });
 
   relayProtectRequests();
-  startRevealObserver(getConversationId);
+  startRevealObserver(getConversationId, adapter.keepTokensSelector);
 
   attachComposer();
   setInterval(pollTick, COMPOSER_POLL_MS);
