@@ -99,10 +99,10 @@ export function setChip(state: ChipState, anchor: DOMRect | null): void {
   };
   const labels: Record<Exclude<ChipState["kind"], "hidden">, string> = {
     off: "Drawbridge off",
-    clean: "Drawbridge · no PII detected",
-    loading: "Drawbridge · loading model…",
+    clean: "Drawbridge • no PII detected",
+    loading: "Drawbridge • loading model…",
     found: "", // set below with the live count
-    error: "Drawbridge · scan failed",
+    error: "Drawbridge • scan failed",
   };
 
   const [background, color] = styles[state.kind];
@@ -110,19 +110,19 @@ export function setChip(state: ChipState, anchor: DOMRect | null): void {
   element.style.color = color;
   element.textContent =
     state.kind === "found"
-      ? `Drawbridge · ${state.count} will be protected`
+      ? `Drawbridge • ${state.count} items protected`
       : labels[state.kind];
   element.title =
     "Drawbridge pseudonymizes detected PII on-device (via the Rampart model) before your message is sent. The site sees stable placeholder tokens instead of real values.";
 
-  // Sit just above the composer's top edge, right-aligned to it. Anchoring by
-  // the chip's bottom (rather than a guessed top offset) keeps a consistent
-  // gap regardless of chip height, so it never overlaps the composer.
+  // Nestle the chip into the composer's top-right corner, right-aligned to it.
+  // Anchoring by the chip's bottom keeps a consistent offset regardless of chip
+  // height; the negative offset lowers it so it sits on the composer's top edge.
   element.style.display = "inline-flex";
   element.style.left = "auto";
   element.style.top = "auto";
   element.style.right = `${Math.max(8, window.innerWidth - anchor.right)}px`;
-  element.style.bottom = `${Math.max(8, window.innerHeight - anchor.top + 8)}px`;
+  element.style.bottom = `${Math.max(8, window.innerHeight - anchor.top - 14)}px`;
 }
 
 let bannerTimer: ReturnType<typeof setTimeout> | undefined;
