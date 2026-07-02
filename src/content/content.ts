@@ -34,6 +34,11 @@ const adapter = adapterForHost(window.location.host);
 let settings: Settings = DEFAULT_SETTINGS;
 let composer: HTMLElement | null = null;
 let lastSpans: ScanResponse & { ok: true } = { ok: true, spans: [] };
+// The exact composer text `lastSpans` was computed against; highlights are
+// only drawn when the current text still matches, so span offsets never land
+// on characters the user typed after the scan.
+let lastScannedText = "";
+let scanFailed = false;
 let scanTimer: ReturnType<typeof setTimeout> | undefined;
 let repositionQueued = false;
 
@@ -50,10 +55,11 @@ function pushSettings(): void {
 }
 
 function paint(extracted: ExtractedText): void {
-  const anchor = composer?.getBoundingClientRect() ?? null;
-  if (!settings.enabled) {
+  const anchor =
+    composer?.isConnected === true ? composer.getBoundingClientRect() : null;
+  if (!(settings.enabled && anchor)) {
     clearHighlights();
-    setChip({ kind: "off" }, anchor);
+    setChip(settings.enabled ? { kind: "hidden" } : { kind: "off" }, anchor);
     return;
   }
   if (extracted.text.trim().length === 0) {
@@ -61,10 +67,21 @@ function paint(extracted: ExtractedText): void {
     setChip({ kind: "hidden" }, anchor);
     return;
   }
-  const rects = lastSpans.spans.flatMap((span) =>
-    rectsForSpan(extracted, span)
-  );
-  renderHighlights(rects);
+  if (scanFailed) {
+    clearHighlights();
+    setChip({ kind: "error" }, anchor);
+    return;
+  }
+  // Only draw highlights while the scanned text is still current; a pending
+  // scan repaints once the user stops typing.
+  if (extracted.text === lastScannedText) {
+    const rects = lastSpans.spans.flatMap((span) =>
+      rectsForSpan(extracted, span)
+    );
+    renderHighlights(rects);
+  } else {
+    clearHighlights();
+  }
   setChip(
     lastSpans.spans.length > 0
       ? { kind: "found", count: lastSpans.spans.length }
@@ -80,6 +97,8 @@ async function runScan(): Promise<void> {
   const extracted = extractComposerText(composer);
   if (!settings.enabled || extracted.text.trim().length === 0) {
     lastSpans = { ok: true, spans: [] };
+    lastScannedText = extracted.text;
+    scanFailed = false;
     paint(extracted);
     return;
   }
@@ -91,12 +110,13 @@ async function runScan(): Promise<void> {
   }
   if (response?.ok) {
     lastSpans = response;
-    paint(extractComposerText(composer));
+    lastScannedText = extracted.text;
+    scanFailed = false;
   } else {
     lastSpans = { ok: true, spans: [] };
-    clearHighlights();
-    setChip({ kind: "error" }, composer.getBoundingClientRect());
+    scanFailed = true;
   }
+  paint(extractComposerText(composer));
 }
 
 function scheduleScan(): void {
@@ -120,11 +140,20 @@ function reposition(): void {
 }
 
 function attachComposer(): void {
+  // The composer unmounts on navigation to a composer-less view; clear our UI
+  // so a stale chip doesn't float where the composer used to be.
+  if (composer && !composer.isConnected) {
+    composer = null;
+    clearHighlights();
+    setChip({ kind: "hidden" }, null);
+  }
   const found = adapter?.findComposer() ?? null;
   if (found === composer || !found) {
     return;
   }
   composer = found;
+  lastScannedText = "";
+  scanFailed = false;
   composer.addEventListener("input", scheduleScan);
   fireAndForget(runScan());
 }
@@ -146,19 +175,31 @@ function relayProtectRequests(): void {
       setChip({ kind: "error" }, composer?.getBoundingClientRect() ?? null);
       return;
     }
+    if (data.kind !== "protect") {
+      return;
+    }
     fireAndForget(
       (async () => {
-        const response = (await chrome.runtime
-          .sendMessage({
+        let response: ProtectResponse;
+        try {
+          response = (await chrome.runtime.sendMessage({
             target: "background",
             kind: "protect",
             conversationId: data.conversationId,
             text: data.text,
-          })
-          .catch((error: unknown) => ({
-            ok: false as const,
-            error: String(error),
-          }))) as ProtectResponse;
+          })) as ProtectResponse;
+        } catch (error) {
+          const message = String(error);
+          // After an extension update/reload the old MAIN-world guard is still
+          // patched but this content script is orphaned; tell the user to
+          // reload rather than let the send hang until the guard times out.
+          if (message.includes("context invalidated")) {
+            showBanner(
+              "Drawbridge was updated — reload this tab to keep protecting messages."
+            );
+          }
+          response = { ok: false, error: message };
+        }
         postToPage({
           source: CONTENT_SOURCE,
           kind: "protect-result",
@@ -187,19 +228,22 @@ async function init(): Promise<void> {
   relayProtectRequests();
   startRevealObserver(getConversationId);
 
-  // Warm the model as soon as the user is on a supported site, so the first
-  // send never waits for a cold load.
-  const warmup = (await chrome.runtime
-    .sendMessage({ target: "background", kind: "warmup" })
-    .catch(() => null)) as { ok: boolean } | null;
-  if (warmup && !warmup.ok) {
-    setChip({ kind: "loading" }, composer?.getBoundingClientRect() ?? null);
-  }
-
   attachComposer();
   setInterval(attachComposer, COMPOSER_POLL_MS);
   window.addEventListener("scroll", reposition, true);
   window.addEventListener("resize", reposition);
+
+  // Warm the model as soon as the user is on a supported site so the first
+  // send never waits for a cold load. Fire-and-forget: the composer UI must
+  // not wait on the model download, and the popup reports load status.
+  fireAndForget(
+    (async () => {
+      await chrome.runtime.sendMessage({
+        target: "background",
+        kind: "warmup",
+      });
+    })()
+  );
 }
 
 fireAndForget(init());

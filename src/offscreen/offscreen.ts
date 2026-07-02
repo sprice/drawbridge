@@ -7,7 +7,6 @@ import {
   loadNerClassifier,
   mergeSpans,
   type NerDetector,
-  type Span,
   shouldRedact,
   type TokenClassifier,
 } from "@nationaldesignstudio/rampart";
@@ -33,13 +32,22 @@ if (wasmBackend) {
 
 const PROTECTED_COUNT_KEY = "protectedCount";
 
+// After a load failure, wait this long before trying again, so a down model
+// (offline, HF blocked) doesn't trigger a fresh pipeline load on every
+// debounced scan keystroke.
+const RETRY_COOLDOWN_MS = 30_000;
+
 let modelState: ModelState = "cold";
 let activeDevice: "webgpu" | "wasm" = "wasm";
 let classifierPromise: Promise<TokenClassifier> | null = null;
+let lastFailAt = 0;
 const guards = new Map<string, Promise<ChatGuard>>();
 
 function getClassifier(): Promise<TokenClassifier> {
   if (!classifierPromise) {
+    if (modelState === "error" && Date.now() - lastFailAt < RETRY_COOLDOWN_MS) {
+      return Promise.reject(new Error("model unavailable (cooling down)"));
+    }
     modelState = "loading";
     classifierPromise = (async () => {
       const hasWebGpu = "gpu" in navigator;
@@ -57,20 +65,30 @@ function getClassifier(): Promise<TokenClassifier> {
           modelState = "ready";
           return classifier;
         }
-        modelState = "error";
         throw error;
       }
     })();
     classifierPromise.catch(() => {
       modelState = "error";
+      lastFailAt = Date.now();
       classifierPromise = null;
     });
   }
   return classifierPromise;
 }
 
-const nerDetector: NerDetector = async (text) =>
-  detectNer(text, await getClassifier());
+// Resolves to [] when the model is unavailable rather than throwing, so
+// guard.protect() still applies its synchronous heuristic layer (SSN, card,
+// email, phone, IP). Enforcement degrades to structured-PII-only instead of
+// blocking every send forever — matching what the popup reports on model
+// error. Contextual PII (names, addresses) is missed while the model is down.
+const nerDetector: NerDetector = async (text) => {
+  try {
+    return await detectNer(text, await getClassifier());
+  } catch {
+    return [];
+  }
+};
 
 function guardFor(conversationId: string): Promise<ChatGuard> {
   let guard = guards.get(conversationId);
@@ -82,18 +100,27 @@ function guardFor(conversationId: string): Promise<ChatGuard> {
 }
 
 async function scan(text: string): Promise<ScanResponse> {
-  const heuristicSpans = detectHeuristics(text);
-  let nerSpans: Span[] = [];
-  try {
-    nerSpans = await nerDetector(text);
-  } catch {
-    // Model still loading or unavailable: heuristic-only highlights are
-    // better than none, and protect() at send time is the enforcement point.
-  }
+  const [heuristicSpans, nerSpans] = await Promise.all([
+    Promise.resolve(detectHeuristics(text)),
+    nerDetector(text),
+  ]);
   const spans: EntitySpan[] = mergeSpans([...heuristicSpans, ...nerSpans])
     .filter((span) => shouldRedact(span.label))
     .map(({ start, end, label }) => ({ start, end, label }));
   return { ok: true, spans };
+}
+
+// Serialize the read-modify-write so concurrent protects (multiple tabs) don't
+// clobber each other's increments.
+let countUpdate: Promise<void> = Promise.resolve();
+
+function bumpProtectedCount(delta: number): Promise<void> {
+  countUpdate = countUpdate.then(async () => {
+    const stored = await chrome.storage.local.get(PROTECTED_COUNT_KEY);
+    const current = (stored[PROTECTED_COUNT_KEY] as number | undefined) ?? 0;
+    await chrome.storage.local.set({ [PROTECTED_COUNT_KEY]: current + delta });
+  });
+  return countUpdate;
 }
 
 async function protect(
@@ -103,11 +130,7 @@ async function protect(
   const guard = await guardFor(conversationId);
   const result = await guard.protect(text);
   if (result.placeholders.length > 0) {
-    const stored = await chrome.storage.local.get(PROTECTED_COUNT_KEY);
-    const current = (stored[PROTECTED_COUNT_KEY] as number | undefined) ?? 0;
-    await chrome.storage.local.set({
-      [PROTECTED_COUNT_KEY]: current + result.placeholders.length,
-    });
+    await bumpProtectedCount(result.placeholders.length);
   }
   return { ok: true, text: result.text, placeholders: result.placeholders };
 }

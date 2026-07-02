@@ -35,17 +35,26 @@ function shouldReveal(node: Text): boolean {
 export function startRevealObserver(
   getConversationId: () => string | null
 ): void {
-  const pendingNodes = new Set<Text>();
+  // Each pending node is pinned to the conversation that was active when it
+  // was enqueued. Placeholder numbering restarts per conversation, so
+  // [GIVEN_NAME_1] means different people in different chats; revealing a
+  // node against the wrong conversation's table would write one chat's real
+  // value into another chat's message. Pinning keeps each node resolving
+  // against its own conversation even after an SPA navigation.
+  const pinned = new Map<Text, string>();
   let scheduled = false;
+  // Consecutive failed flushes. A dead service worker or offscreen-boot race
+  // makes reveal transiently fail; retry a bounded number of times rather than
+  // dropping the nodes (placeholders would otherwise stay on screen forever)
+  // or spinning on a permanently broken channel.
+  let failedFlushes = 0;
+  const MAX_FLUSH_RETRIES = 6;
 
-  const flush = async (): Promise<void> => {
-    scheduled = false;
-    const conversationId = getConversationId();
-    const nodes = Array.from(pendingNodes).filter(shouldReveal);
-    pendingNodes.clear();
-    if (nodes.length === 0 || !conversationId) {
-      return;
-    }
+  // Returns true if the reveal succeeded (nodes may then be released).
+  const revealGroup = async (
+    conversationId: string,
+    nodes: readonly Text[]
+  ): Promise<boolean> => {
     const texts = nodes.map((node) => node.data);
     const response = (await chrome.runtime
       .sendMessage({
@@ -56,7 +65,7 @@ export function startRevealObserver(
       })
       .catch(() => null)) as RevealResponse | null;
     if (!response?.ok) {
-      return;
+      return false;
     }
     nodes.forEach((node, index) => {
       const revealed = response.texts[index];
@@ -70,23 +79,72 @@ export function startRevealObserver(
       }
       processed.set(node, node.data);
     });
+    return true;
   };
 
-  const schedule = (): void => {
+  const flush = async (): Promise<void> => {
+    scheduled = false;
+    const groups = new Map<string, Text[]>();
+    for (const [node, conversationId] of pinned) {
+      if (shouldReveal(node)) {
+        const group = groups.get(conversationId) ?? [];
+        group.push(node);
+        groups.set(conversationId, group);
+      }
+    }
+    pinned.clear();
+    const results = await Promise.all(
+      Array.from(groups, ([conversationId, nodes]) =>
+        revealGroup(conversationId, nodes).then((ok) => ({
+          ok,
+          conversationId,
+          nodes,
+        }))
+      )
+    );
+    const failed = results.filter((result) => !result.ok);
+    if (failed.length === 0) {
+      failedFlushes = 0;
+      return;
+    }
+    failedFlushes += 1;
+    if (failedFlushes > MAX_FLUSH_RETRIES) {
+      failedFlushes = 0;
+      return;
+    }
+    // Re-pin the still-relevant nodes and retry with backoff.
+    for (const result of failed) {
+      for (const node of result.nodes) {
+        if (shouldReveal(node)) {
+          pinned.set(node, result.conversationId);
+        }
+      }
+    }
+    schedule(200 * failedFlushes);
+  };
+
+  const schedule = (delayMs = 120): void => {
     if (scheduled) {
       return;
     }
     scheduled = true;
     setTimeout(() => {
       fireAndForget(flush());
-    }, 120);
+    }, delayMs);
   };
 
   const enqueue = (node: Text): void => {
-    if (shouldReveal(node)) {
-      pendingNodes.add(node);
-      schedule();
+    if (!shouldReveal(node)) {
+      return;
     }
+    const conversationId = getConversationId();
+    // Without a conversation there is no table to resolve against; drop the
+    // node rather than guess. It re-enqueues on the next mutation.
+    if (conversationId === null) {
+      return;
+    }
+    pinned.set(node, conversationId);
+    schedule();
   };
 
   const collect = (root: Node): void => {

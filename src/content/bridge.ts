@@ -3,6 +3,16 @@ import type { Settings } from "../lib/settings";
 // window.postMessage protocol between the MAIN-world fetch guard (page.ts)
 // and the isolated-world content script, which is the only side that can
 // reach chrome.runtime.
+//
+// Trust boundary: patching the page's fetch requires running in the page's
+// MAIN world, and MAIN <-> isolated messaging goes over window.postMessage,
+// which any other MAIN-world script on the page can observe and forge. So a
+// hostile script injected into the site's page could read raw prompts, spoof
+// a protect result, or post settings to disable protection. Such a script can
+// already read the composer directly, so this does not lower the bar against
+// first-party or same-page attackers — but it means Drawbridge cannot defend
+// against a compromised page. Closing this fully needs closure-injected code
+// with an out-of-band nonce; tracked as future work.
 
 export const PAGE_SOURCE = "drawbridge-page";
 export const CONTENT_SOURCE = "drawbridge-content";

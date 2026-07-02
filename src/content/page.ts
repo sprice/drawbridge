@@ -118,6 +118,35 @@ if (adapter && !patchedWindow.__drawbridgePatched) {
 
   const originalFetch = window.fetch.bind(window);
 
+  // Fail closed by default: a protected endpoint we cannot scan or inspect is
+  // blocked, not silently forwarded. Only pass through raw when the user has
+  // turned blocking off.
+  const blockOrForward = (
+    input: RequestInfo | URL,
+    init: RequestInit | undefined,
+    reason: string
+  ): Promise<Response> => {
+    if (settings.blockOnFailure) {
+      notifyBlocked(reason);
+      throw new TypeError(`Drawbridge blocked this request: ${reason}`);
+    }
+    return originalFetch(input, init);
+  };
+
+  // Rewrite only the body, preserving the caller's headers, signal,
+  // credentials, and every other init/Request field so the site's request
+  // (including its abort controller) keeps working.
+  const forwardWithBody = (
+    input: RequestInfo | URL,
+    init: RequestInit | undefined,
+    body: string
+  ): Promise<Response> => {
+    if (input instanceof Request) {
+      return originalFetch(new Request(input, { ...init, body }));
+    }
+    return originalFetch(input, { ...init, body });
+  };
+
   window.fetch = async (input, init) => {
     if (!settings.enabled) {
       return await originalFetch(input, init);
@@ -131,34 +160,28 @@ if (adapter && !patchedWindow.__drawbridgePatched) {
     }
 
     const bodyText = await readBody(input, init).catch(() => null);
-    const target =
-      bodyText === null ? null : adapter.protectTarget(url, bodyText);
-    if (!target) {
+    const decision = adapter.protectDecision(url, bodyText);
+    if (decision.kind === "skip") {
       return await originalFetch(input, init);
+    }
+    if (decision.kind === "unprotectable") {
+      return await blockOrForward(input, init, decision.reason);
     }
 
     let protectedPrompt: string;
     try {
       protectedPrompt = await requestProtect(
-        target.conversationId,
-        target.prompt
+        decision.target.conversationId,
+        decision.target.prompt
       );
     } catch (error) {
-      if (settings.blockOnFailure) {
-        notifyBlocked(String(error));
-        throw new TypeError(
-          "Drawbridge blocked this request: the PII scan did not complete."
-        );
-      }
-      return await originalFetch(input, init);
+      return await blockOrForward(input, init, String(error));
     }
 
-    const nextBody = target.buildBody(protectedPrompt);
-    if (typeof init?.body === "string") {
-      return await originalFetch(input, { ...init, body: nextBody });
-    }
-    return await originalFetch(
-      new Request(input as Request, { body: nextBody })
+    return await forwardWithBody(
+      input,
+      init,
+      decision.target.buildBody(protectedPrompt)
     );
   };
 }

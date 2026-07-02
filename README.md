@@ -70,13 +70,39 @@ pnpm format       # apply lint fixes + formatting
 
 ## Honest limitations
 
-- Rampart is alpha, ~98.4% recall — a first line of defense, not a guarantee.
-- Text only: attachments, images, and screenshots are not scanned.
-- The placeholder↔value table lives in memory in the offscreen document. After
-  a browser restart, old conversations render placeholders as-is (the values
-  are unrecoverable by design — they never left the device).
-- Host sites change their DOM and API paths; the adapters in `src/sites/` are
-  the maintenance surface. Enforcement (`page.ts`) fails closed by default.
+These are known gaps, not surprises — a privacy tool should be explicit about
+what it does *not* cover:
+
+- **Alpha model.** Rampart is ~98.4% recall — a first line of defense, not a
+  guarantee. Roughly 1 in 60 entities can slip through.
+- **Text messages only.** The composer's typed text is scanned. Attachments,
+  file uploads, and pasted content that claude.ai turns into an uploaded file
+  travel through separate endpoints the guard does not rewrite, so PII in an
+  attachment leaves unprotected. Images and screenshots are never scanned.
+- **Enforcement covers `fetch` only.** The guard wraps `window.fetch`. If a
+  site ever sends a message via `XMLHttpRequest`, `sendBeacon`, a WebSocket, or
+  a worker, that path is not intercepted. (claude.ai uses `fetch` today.)
+- **The page is trusted.** Interception runs in the page's MAIN world and talks
+  to the extension over `window.postMessage`, which other scripts on the page
+  can observe or forge. Drawbridge cannot protect you on a compromised page.
+  See the trust-boundary note in `src/content/bridge.ts`.
+- **Session tables are in-memory.** The placeholder↔value map lives only in the
+  offscreen document (never persisted — real values never touch disk). After a
+  browser restart or extension update, a continued conversation starts a fresh
+  map, so historical placeholder tokens may render with the wrong value or stay
+  as raw `[TOKEN_N]`. Reload the tab for a clean slate.
+- **Model integrity is not pinned.** The weights are fetched from HuggingFace
+  at install with no revision pin or hash check; the ORT wasm runtime *is*
+  bundled locally (MV3-compliant). A tampered model would degrade contextual
+  detection silently, though local heuristics (SSN, card, email, phone, IP)
+  still apply.
+- **Degraded mode is silent-ish.** If the model can't load, enforcement drops
+  to structured-PII heuristics only (names/addresses are missed); the popup
+  reports the model error, but the composer chip does not distinguish degraded
+  from full coverage.
+- **Adapters are the maintenance surface.** Host sites change their DOM and API
+  paths; `src/sites/` needs updating when they do. Enforcement fails closed by
+  default (unreadable or unrecognized message bodies block the send).
 
 ## Roadmap
 

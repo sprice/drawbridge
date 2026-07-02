@@ -11,7 +11,7 @@
     "default_popup": "popup.html",
     "default_title": "Drawbridge"
   },
-  "permissions": ["storage", "offscreen"],
+  "permissions": ["storage", "offscreen", "scripting"],
   "host_permissions": [
     "https://claude.ai/*",
     "https://huggingface.co/*",

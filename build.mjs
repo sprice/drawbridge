@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { build, context } from "esbuild";
@@ -33,18 +33,24 @@ function copyStatic() {
   mkdirSync(path.join(outdir, "ort"), { recursive: true });
   cpSync("public", outdir, { recursive: true });
 
+  // Copy every ORT wasm loader + binary. Which variant transformers.js
+  // requests (plain, jsep, asyncify, jspi) depends on device and ORT version,
+  // so a hardcoded subset silently 404s at runtime — ship them all and let
+  // the runtime pick. Missing binaries => model never loads => every send is
+  // blocked under the fail-closed default, so this must fail the build loud.
   const ortDist = findOrtDist();
-  const ortFiles = [
-    "ort-wasm-simd-threaded.jsep.mjs",
-    "ort-wasm-simd-threaded.jsep.wasm",
-    "ort-wasm-simd-threaded.mjs",
-    "ort-wasm-simd-threaded.wasm",
-  ];
+  const ortFiles = readdirSync(ortDist).filter(
+    (name) =>
+      name.startsWith("ort-wasm") &&
+      (name.endsWith(".wasm") || name.endsWith(".mjs"))
+  );
+  if (ortFiles.length === 0) {
+    throw new Error(
+      `No ORT wasm assets found in ${ortDist}; the model cannot load. Check onnxruntime-web is installed.`
+    );
+  }
   for (const file of ortFiles) {
-    const source = path.join(ortDist, file);
-    if (existsSync(source)) {
-      cpSync(source, path.join(outdir, "ort", file));
-    }
+    cpSync(path.join(ortDist, file), path.join(outdir, "ort", file));
   }
 }
 

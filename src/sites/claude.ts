@@ -1,4 +1,4 @@
-import type { ProtectTarget, SiteAdapter } from "./types";
+import type { ProtectDecision, SiteAdapter } from "./types";
 
 // claude.ai specifics: the composer is a ProseMirror contenteditable, and
 // outbound messages are POSTs to the completion endpoints with the user's
@@ -6,30 +6,50 @@ import type { ProtectTarget, SiteAdapter } from "./types";
 // and the API path.
 
 const COMPLETION_PATTERN =
-  /\/api\/organizations\/[^/]+\/chat_conversations\/([^/]+)\/(?:completion|retry_completion)/;
+  /\/api\/organizations\/[^/]+\/chat_conversations\/([^/]+)\/(completion|retry_completion)/;
 const CONVERSATION_PATTERN = /\/chat\/([0-9a-f-]{8,})/;
 
-function protectTarget(url: string, bodyText: string): ProtectTarget | null {
+function protectDecision(
+  url: string,
+  bodyText: string | null
+): ProtectDecision {
   const match = COMPLETION_PATTERN.exec(url);
   if (!match) {
-    return null;
+    // Not a message endpoint after all; nothing to protect.
+    return { kind: "skip" };
   }
-  let parsed: Record<string, unknown>;
+  const isRetry = match[2] === "retry_completion";
+  if (bodyText === null) {
+    return { kind: "unprotectable", reason: "request body could not be read" };
+  }
+  let parsed: unknown;
   try {
-    parsed = JSON.parse(bodyText) as Record<string, unknown>;
+    parsed = JSON.parse(bodyText);
   } catch {
-    return null;
+    return { kind: "unprotectable", reason: "request body is not JSON" };
   }
-  const prompt = parsed.prompt;
-  if (typeof prompt !== "string" || prompt.length === 0) {
-    return null;
+  if (typeof parsed !== "object" || parsed === null) {
+    return { kind: "unprotectable", reason: "unexpected request body shape" };
   }
-  return {
-    conversationId: match[1] ?? "unknown",
-    prompt,
-    buildBody: (protectedPrompt) =>
-      JSON.stringify({ ...parsed, prompt: protectedPrompt }),
-  };
+  const record = parsed as Record<string, unknown>;
+  const prompt = record.prompt;
+  if (typeof prompt === "string" && prompt.length > 0) {
+    return {
+      kind: "protect",
+      target: {
+        conversationId: match[1] ?? "unknown",
+        prompt,
+        buildBody: (protectedPrompt) =>
+          JSON.stringify({ ...record, prompt: protectedPrompt }),
+      },
+    };
+  }
+  // A retry re-runs an already-protected message and legitimately carries no
+  // new prompt. The primary completion endpoint must carry one; its absence
+  // means claude.ai changed the body shape and we can no longer protect it.
+  return isRetry
+    ? { kind: "skip" }
+    : { kind: "unprotectable", reason: "no prompt field in completion body" };
 }
 
 export const claudeAdapter: SiteAdapter = {
@@ -44,5 +64,5 @@ export const claudeAdapter: SiteAdapter = {
     CONVERSATION_PATTERN.exec(pathname)?.[1] ?? null,
   isProtectedEndpoint: (url, method) =>
     method === "POST" && COMPLETION_PATTERN.test(url),
-  protectTarget,
+  protectDecision,
 };

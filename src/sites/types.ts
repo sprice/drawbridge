@@ -16,6 +16,18 @@ export interface ProtectTarget {
   readonly prompt: string;
 }
 
+/**
+ * What the fetch guard should do with a request to a protected endpoint.
+ * `skip` is only for requests that genuinely carry no new user text (e.g. a
+ * retry of an already-protected message). `unprotectable` means the endpoint
+ * should carry a message but its body couldn't be read or parsed — the guard
+ * fails closed on it, never silently forwarding raw text.
+ */
+export type ProtectDecision =
+  | { readonly kind: "protect"; readonly target: ProtectTarget }
+  | { readonly kind: "skip" }
+  | { readonly kind: "unprotectable"; readonly reason: string };
+
 export interface SiteAdapter {
   /** Conversation key for the current page, if one is identifiable. */
   readonly conversationId: (pathname: string) => string | null;
@@ -33,11 +45,12 @@ export interface SiteAdapter {
   /** Whether this adapter handles the given hostname. */
   readonly matches: (host: string) => boolean;
   /**
-   * Parse a request body from a protected endpoint. Returns null when the
-   * request carries no user prompt (e.g. title generation, telemetry).
+   * Decide what to do with a request to a protected endpoint. `bodyText` is
+   * null when the guard could not read the body (e.g. Blob/stream) — the
+   * adapter should then return `unprotectable` so the send fails closed.
    */
-  readonly protectTarget: (
+  readonly protectDecision: (
     url: string,
-    bodyText: string
-  ) => ProtectTarget | null;
+    bodyText: string | null
+  ) => ProtectDecision;
 }
