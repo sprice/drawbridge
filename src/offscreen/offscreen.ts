@@ -21,6 +21,17 @@ import {
   type StatusResponse,
 } from "../lib/messages";
 
+const LOG = "[Drawbridge offscreen]";
+// Surface crashes/async errors in the offscreen console; without this a model
+// or ORT failure is invisible and looks like an unreachable host.
+addEventListener("error", (event) => {
+  console.error(LOG, "uncaught error:", event.message, event.error);
+});
+addEventListener("unhandledrejection", (event) => {
+  console.error(LOG, "unhandled rejection:", event.reason);
+});
+console.info(LOG, "booted");
+
 // The wasm runtime must come from inside the extension: MV3 forbids remote
 // code, and the extension CSP would block ORT's default CDN fetch anyway.
 const wasmBackend = env.backends.onnx.wasm;
@@ -51,24 +62,32 @@ function getClassifier(): Promise<TokenClassifier> {
     modelState = "loading";
     classifierPromise = (async () => {
       const hasWebGpu = "gpu" in navigator;
+      console.info(
+        LOG,
+        `loading model (device=${hasWebGpu ? "webgpu" : "wasm"})`
+      );
       try {
         const classifier = await loadNerClassifier({
           device: hasWebGpu ? "webgpu" : "wasm",
         });
         activeDevice = hasWebGpu ? "webgpu" : "wasm";
         modelState = "ready";
+        console.info(LOG, `model ready (device=${activeDevice})`);
         return classifier;
       } catch (error) {
         if (hasWebGpu) {
+          console.warn(LOG, "webgpu load failed, falling back to wasm:", error);
           const classifier = await loadNerClassifier({ device: "wasm" });
           activeDevice = "wasm";
           modelState = "ready";
+          console.info(LOG, "model ready (device=wasm, fallback)");
           return classifier;
         }
         throw error;
       }
     })();
-    classifierPromise.catch(() => {
+    classifierPromise.catch((error) => {
+      console.error(LOG, "model load failed:", error);
       modelState = "error";
       lastFailAt = Date.now();
       classifierPromise = null;
@@ -177,7 +196,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   handle(message)
     .then(sendResponse)
-    .catch((error) => sendResponse({ ok: false, error: String(error) }));
+    .catch((error) => {
+      console.error(LOG, `handler failed (kind=${message.kind}):`, error);
+      sendResponse({ ok: false, error: String(error) });
+    });
   return true;
 });
 

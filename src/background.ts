@@ -33,15 +33,30 @@ const delay = (ms: number): Promise<void> =>
     setTimeout(resolve, ms);
   });
 
-/**
- * Forward a message to the offscreen document. `getContexts` reports the
- * document as soon as it is created, before its `onMessage` listener is
- * registered (the module is 1.4 MB and evaluates asynchronously), so a send
- * in that window rejects with "Receiving end does not exist". Retry until the
- * listener is up rather than surfacing a spurious failure.
- */
-async function sendToOffscreen(message: object): Promise<unknown> {
+async function recreateOffscreen(): Promise<void> {
+  // A crashed offscreen document is still reported by getContexts, so close it
+  // explicitly before recreating; otherwise ensureOffscreen sees it and skips.
+  await chrome.offscreen.closeDocument().catch(() => {
+    // No document to close is fine.
+  });
   await ensureOffscreen();
+}
+
+/**
+ * Forward a message to the offscreen document. Two failure modes are handled:
+ *  - Boot race: `getContexts` reports the document as soon as it is created,
+ *    before its `onMessage` listener is registered (the module is 1.4 MB and
+ *    evaluates asynchronously), so an early send rejects with "Receiving end
+ *    does not exist". Retry until the listener is up.
+ *  - Zombie: if the document crashed (e.g. a WASM/WebGPU fault during
+ *    inference) it stays unreachable across retries; recreate it once.
+ */
+async function sendToOffscreen(
+  message: object,
+  allowRecreate = true
+): Promise<unknown> {
+  await ensureOffscreen();
+  let lastError: unknown;
   for (let attempt = 0; attempt < OFFSCREEN_MAX_TRIES; attempt += 1) {
     try {
       return await chrome.runtime.sendMessage({
@@ -49,6 +64,7 @@ async function sendToOffscreen(message: object): Promise<unknown> {
         target: "offscreen",
       });
     } catch (error) {
+      lastError = error;
       if (
         attempt < OFFSCREEN_MAX_TRIES - 1 &&
         String(error).includes("Receiving end does not exist")
@@ -56,10 +72,15 @@ async function sendToOffscreen(message: object): Promise<unknown> {
         await delay(OFFSCREEN_RETRY_MS);
         continue;
       }
-      throw error;
+      break;
     }
   }
-  throw new Error("offscreen document did not become ready");
+  if (allowRecreate) {
+    console.warn("[Drawbridge] offscreen unreachable, recreating:", lastError);
+    await recreateOffscreen();
+    return await sendToOffscreen(message, false);
+  }
+  throw lastError ?? new Error("offscreen document did not become ready");
 }
 
 async function warmup(): Promise<void> {

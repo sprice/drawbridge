@@ -17,13 +17,23 @@ const blockInput = element<HTMLInputElement>("block");
 const count = element<HTMLElement>("count");
 
 async function refreshStatus(): Promise<void> {
-  const response = (await chrome.runtime
-    .sendMessage({ target: "background", kind: "status" })
-    .catch(() => null)) as StatusResponse | null;
+  let response: StatusResponse | null;
+  try {
+    response = (await chrome.runtime.sendMessage({
+      target: "background",
+      kind: "status",
+    })) as StatusResponse;
+  } catch (error) {
+    dot.dataset.state = "error";
+    statusLine.textContent = `Service worker unreachable: ${String(error)}`;
+    return;
+  }
 
   if (!response?.ok) {
     dot.dataset.state = "error";
-    statusLine.textContent = "Couldn't reach the model host.";
+    statusLine.textContent = `Model host error: ${
+      response?.error ?? "no response"
+    }`;
     return;
   }
 
