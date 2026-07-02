@@ -124,7 +124,7 @@ export function setChip(state: ChipState, anchor: DOMRect | null): void {
   element.style.left = "auto";
   element.style.top = "auto";
   element.style.right = `${Math.max(8, window.innerWidth - anchor.right)}px`;
-  element.style.bottom = `${Math.max(8, window.innerHeight - anchor.top + 26)}px`;
+  element.style.bottom = `${Math.max(8, window.innerHeight - anchor.top + 34)}px`;
 }
 
 let bannerTimer: ReturnType<typeof setTimeout> | undefined;
