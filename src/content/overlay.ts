@@ -1,0 +1,155 @@
+// All Rampart UI is fixed-position elements marked data-rampart, so the
+// reveal observer can skip them and claude.ai's own styles never apply.
+
+export type ChipState =
+  | { readonly kind: "hidden" }
+  | { readonly kind: "off" }
+  | { readonly kind: "clean" }
+  | { readonly kind: "loading" }
+  | { readonly kind: "found"; readonly count: number }
+  | { readonly kind: "error" };
+
+const Z_INDEX = "2147483646";
+const HIGHLIGHT_BG = "rgba(234, 159, 39, 0.28)";
+const HIGHLIGHT_BORDER = "1.5px dotted rgb(180, 117, 23)";
+
+let highlightContainer: HTMLDivElement | null = null;
+let chip: HTMLDivElement | null = null;
+
+function ensureHighlightContainer(): HTMLDivElement {
+  if (highlightContainer?.isConnected) {
+    return highlightContainer;
+  }
+  const container = document.createElement("div");
+  container.dataset.rampart = "highlights";
+  container.style.cssText = `position: fixed; inset: 0; pointer-events: none; z-index: ${Z_INDEX};`;
+  document.body.append(container);
+  highlightContainer = container;
+  return container;
+}
+
+export function renderHighlights(rects: readonly DOMRect[]): void {
+  const container = ensureHighlightContainer();
+  container.replaceChildren();
+  for (const rect of rects) {
+    if (rect.width === 0 || rect.height === 0) {
+      continue;
+    }
+    const highlight = document.createElement("div");
+    highlight.style.cssText = [
+      "position: fixed",
+      `left: ${rect.left - 1}px`,
+      `top: ${rect.top - 1}px`,
+      `width: ${rect.width + 2}px`,
+      `height: ${rect.height + 2}px`,
+      `background: ${HIGHLIGHT_BG}`,
+      `border-bottom: ${HIGHLIGHT_BORDER}`,
+      "border-radius: 3px",
+      "pointer-events: none",
+    ].join("; ");
+    container.append(highlight);
+  }
+}
+
+export function clearHighlights(): void {
+  highlightContainer?.replaceChildren();
+}
+
+function ensureChip(): HTMLDivElement {
+  if (chip?.isConnected) {
+    return chip;
+  }
+  const element = document.createElement("div");
+  element.dataset.rampart = "chip";
+  element.style.cssText = [
+    "position: fixed",
+    "display: none",
+    "align-items: center",
+    "gap: 6px",
+    "padding: 3px 10px",
+    "border-radius: 999px",
+    "font: 500 12px/1.4 system-ui, sans-serif",
+    "pointer-events: auto",
+    "cursor: default",
+    "user-select: none",
+    `z-index: ${Z_INDEX}`,
+    "transition: background 0.15s ease",
+  ].join("; ");
+  document.body.append(element);
+  chip = element;
+  return element;
+}
+
+export function setChip(state: ChipState, anchor: DOMRect | null): void {
+  const element = ensureChip();
+  if (state.kind === "hidden" || !anchor) {
+    element.style.display = "none";
+    return;
+  }
+
+  const styles: Record<
+    Exclude<ChipState["kind"], "hidden">,
+    [string, string]
+  > = {
+    off: ["rgba(120, 120, 120, 0.12)", "rgb(95, 94, 90)"],
+    clean: ["rgba(29, 158, 117, 0.12)", "rgb(15, 110, 86)"],
+    loading: ["rgba(120, 120, 120, 0.12)", "rgb(95, 94, 90)"],
+    found: ["rgba(234, 159, 39, 0.2)", "rgb(133, 79, 11)"],
+    error: ["rgba(226, 75, 74, 0.15)", "rgb(163, 45, 45)"],
+  };
+  const labels: Record<Exclude<ChipState["kind"], "hidden">, string> = {
+    off: "Rampart off",
+    clean: "Rampart · no PII detected",
+    loading: "Rampart · loading model…",
+    found: "", // set below with the live count
+    error: "Rampart · scan failed",
+  };
+
+  const [background, color] = styles[state.kind];
+  element.style.background = background;
+  element.style.color = color;
+  element.textContent =
+    state.kind === "found"
+      ? `Rampart · ${state.count} will be protected`
+      : labels[state.kind];
+  element.title =
+    "Rampart pseudonymizes detected PII on-device before your message is sent. Claude sees stable placeholder tokens instead of real values.";
+
+  element.style.display = "inline-flex";
+  element.style.left = "auto";
+  element.style.right = `${Math.max(8, window.innerWidth - anchor.right)}px`;
+  element.style.top = `${Math.max(8, anchor.top - 30)}px`;
+}
+
+let bannerTimer: ReturnType<typeof setTimeout> | undefined;
+
+export function showBanner(message: string): void {
+  let banner = document.querySelector<HTMLDivElement>(
+    '[data-rampart="banner"]'
+  );
+  if (!banner) {
+    banner = document.createElement("div");
+    banner.dataset.rampart = "banner";
+    banner.style.cssText = [
+      "position: fixed",
+      "top: 16px",
+      "left: 50%",
+      "transform: translateX(-50%)",
+      "max-width: 480px",
+      "padding: 10px 16px",
+      "border-radius: 8px",
+      "background: rgb(80, 19, 19)",
+      "color: rgb(252, 235, 235)",
+      "font: 400 13px/1.5 system-ui, sans-serif",
+      `z-index: ${Z_INDEX}`,
+      "box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25)",
+    ].join("; ");
+    document.body.append(banner);
+  }
+  banner.textContent = message;
+  banner.style.display = "block";
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => {
+    banner.style.display = "none";
+  }, 8000);
+}

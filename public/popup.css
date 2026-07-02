@@ -1,0 +1,71 @@
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  width: 300px;
+  padding: 14px 16px 12px;
+  margin: 0;
+  font:
+    400 13px / 1.5 system-ui,
+    sans-serif;
+}
+
+header {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 2px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.dot {
+  width: 9px;
+  height: 9px;
+  background: #9a9a9a;
+  border-radius: 50%;
+}
+
+.dot[data-state="ready"] {
+  background: #1d9e75;
+}
+
+.dot[data-state="loading"] {
+  background: #ef9f27;
+}
+
+.dot[data-state="error"] {
+  background: #e24b4a;
+}
+
+.status {
+  margin: 0 0 12px;
+  color: color-mix(in srgb, currentcolor 62%, transparent);
+}
+
+.row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 0;
+  cursor: pointer;
+}
+
+.counter {
+  padding-top: 10px;
+  margin: 10px 0 0;
+  border-top: 1px solid color-mix(in srgb, currentcolor 14%, transparent);
+}
+
+footer {
+  margin-top: 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: color-mix(in srgb, currentcolor 55%, transparent);
+}

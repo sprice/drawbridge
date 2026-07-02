@@ -1,0 +1,201 @@
+import { fireAndForget } from "../lib/async";
+import type { ProtectResponse, ScanResponse } from "../lib/messages";
+import {
+  DEFAULT_SETTINGS,
+  loadSettings,
+  onSettingsChanged,
+  type Settings,
+} from "../lib/settings";
+import {
+  CONTENT_SOURCE,
+  type ContentToPage,
+  PAGE_SOURCE,
+  type PageToContent,
+} from "./bridge";
+import {
+  type ExtractedText,
+  extractComposerText,
+  findComposer,
+  rectsForSpan,
+} from "./composer";
+import {
+  clearHighlights,
+  renderHighlights,
+  setChip,
+  showBanner,
+} from "./overlay";
+import { startRevealObserver } from "./reveal";
+
+const SCAN_DEBOUNCE_MS = 300;
+const COMPOSER_POLL_MS = 1000;
+const CONVERSATION_PATTERN = /\/chat\/([0-9a-f-]{8,})/;
+
+let settings: Settings = DEFAULT_SETTINGS;
+let composer: HTMLElement | null = null;
+let lastSpans: ScanResponse & { ok: true } = { ok: true, spans: [] };
+let scanTimer: ReturnType<typeof setTimeout> | undefined;
+let repositionQueued = false;
+
+function getConversationId(): string | null {
+  return CONVERSATION_PATTERN.exec(window.location.pathname)?.[1] ?? null;
+}
+
+function postToPage(message: ContentToPage): void {
+  window.postMessage(message, window.location.origin);
+}
+
+function pushSettings(): void {
+  postToPage({ source: CONTENT_SOURCE, kind: "settings", settings });
+}
+
+function paint(extracted: ExtractedText): void {
+  const anchor = composer?.getBoundingClientRect() ?? null;
+  if (!settings.enabled) {
+    clearHighlights();
+    setChip({ kind: "off" }, anchor);
+    return;
+  }
+  if (extracted.text.trim().length === 0) {
+    clearHighlights();
+    setChip({ kind: "hidden" }, anchor);
+    return;
+  }
+  const rects = lastSpans.spans.flatMap((span) =>
+    rectsForSpan(extracted, span)
+  );
+  renderHighlights(rects);
+  setChip(
+    lastSpans.spans.length > 0
+      ? { kind: "found", count: lastSpans.spans.length }
+      : { kind: "clean" },
+    anchor
+  );
+}
+
+async function runScan(): Promise<void> {
+  if (!composer?.isConnected) {
+    return;
+  }
+  const extracted = extractComposerText(composer);
+  if (!settings.enabled || extracted.text.trim().length === 0) {
+    lastSpans = { ok: true, spans: [] };
+    paint(extracted);
+    return;
+  }
+  const response = (await chrome.runtime
+    .sendMessage({ target: "background", kind: "scan", text: extracted.text })
+    .catch(() => null)) as ScanResponse | null;
+  if (!composer?.isConnected) {
+    return;
+  }
+  if (response?.ok) {
+    lastSpans = response;
+    paint(extractComposerText(composer));
+  } else {
+    lastSpans = { ok: true, spans: [] };
+    clearHighlights();
+    setChip({ kind: "error" }, composer.getBoundingClientRect());
+  }
+}
+
+function scheduleScan(): void {
+  clearTimeout(scanTimer);
+  scanTimer = setTimeout(() => {
+    fireAndForget(runScan());
+  }, SCAN_DEBOUNCE_MS);
+}
+
+function reposition(): void {
+  if (repositionQueued) {
+    return;
+  }
+  repositionQueued = true;
+  requestAnimationFrame(() => {
+    repositionQueued = false;
+    if (composer?.isConnected) {
+      paint(extractComposerText(composer));
+    }
+  });
+}
+
+function attachComposer(): void {
+  const found = findComposer();
+  if (found === composer || !found) {
+    return;
+  }
+  composer = found;
+  composer.addEventListener("input", scheduleScan);
+  fireAndForget(runScan());
+}
+
+function relayProtectRequests(): void {
+  window.addEventListener("message", (event) => {
+    if (event.source !== window) {
+      return;
+    }
+    const data = event.data as PageToContent | undefined;
+    if (data?.source !== PAGE_SOURCE) {
+      return;
+    }
+    if (data.kind === "blocked") {
+      showBanner(
+        "Rampart blocked this message: the PII scan did not complete. " +
+          "Check the Rampart popup for model status, or disable blocking there."
+      );
+      setChip({ kind: "error" }, composer?.getBoundingClientRect() ?? null);
+      return;
+    }
+    fireAndForget(
+      (async () => {
+        const response = (await chrome.runtime
+          .sendMessage({
+            target: "background",
+            kind: "protect",
+            conversationId: data.conversationId,
+            text: data.text,
+          })
+          .catch((error: unknown) => ({
+            ok: false as const,
+            error: String(error),
+          }))) as ProtectResponse;
+        postToPage({
+          source: CONTENT_SOURCE,
+          kind: "protect-result",
+          id: data.id,
+          ok: response.ok,
+          text: response.ok ? response.text : undefined,
+          error: response.ok ? undefined : response.error,
+        });
+      })()
+    );
+  });
+}
+
+async function init(): Promise<void> {
+  settings = await loadSettings();
+  pushSettings();
+  onSettingsChanged((next) => {
+    settings = next;
+    pushSettings();
+    fireAndForget(runScan());
+  });
+
+  relayProtectRequests();
+  startRevealObserver(getConversationId);
+
+  // Warm the model as soon as the user is on claude.ai at all, so the first
+  // send never waits for a cold load.
+  const warmup = (await chrome.runtime
+    .sendMessage({ target: "background", kind: "warmup" })
+    .catch(() => null)) as { ok: boolean } | null;
+  if (warmup && !warmup.ok) {
+    setChip({ kind: "loading" }, composer?.getBoundingClientRect() ?? null);
+  }
+
+  attachComposer();
+  setInterval(attachComposer, COMPOSER_POLL_MS);
+  window.addEventListener("scroll", reposition, true);
+  window.addEventListener("resize", reposition);
+}
+
+fireAndForget(init());

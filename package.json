@@ -1,0 +1,26 @@
+{
+  "name": "rampart-extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chrome extension that pseudonymizes PII on claude.ai using the on-device Rampart model",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "lint": "ultracite check",
+    "format": "ultracite fix",
+    "check": "pnpm typecheck && pnpm lint"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.2.0",
+    "@nationaldesignstudio/rampart": "^0.1.3"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.5.2",
+    "@types/chrome": "^0.2.2",
+    "esbuild": "^0.28.1",
+    "typescript": "^6.0.3",
+    "ultracite": "^7.8.4"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "Rampart for Claude",
+  "version": "0.1.0",
+  "description": "On-device PII pseudonymization for claude.ai. Real values never leave your machine — Claude sees stable placeholders instead.",
+  "minimum_chrome_version": "121",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Rampart"
+  },
+  "permissions": ["storage", "offscreen"],
+  "host_permissions": [
+    "https://claude.ai/*",
+    "https://huggingface.co/*",
+    "https://*.huggingface.co/*",
+    "https://*.hf.co/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["https://claude.ai/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://claude.ai/*"],
+      "js": ["page.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}
