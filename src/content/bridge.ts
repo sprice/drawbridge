@@ -44,4 +44,7 @@ export type ContentToPage =
       readonly ok: boolean;
       readonly text?: string;
       readonly error?: string;
+      // Model was unavailable; only structured-PII heuristics ran. page.ts fails
+      // closed on this when blockOnFailure is set.
+      readonly degraded?: boolean;
     };

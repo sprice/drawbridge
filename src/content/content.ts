@@ -37,12 +37,18 @@ const adapter = adapterForHost(window.location.host);
 
 let settings: Settings = DEFAULT_SETTINGS;
 let composer: HTMLElement | null = null;
-let lastSpans: ScanResponse & { ok: true } = { ok: true, spans: [] };
+let lastSpans: ScanResponse & { ok: true } = {
+  ok: true,
+  spans: [],
+  model: "cold",
+};
 // The exact composer text `lastSpans` was computed against; highlights are
 // only drawn when the current text still matches, so span offsets never land
 // on characters the user typed after the scan.
 let lastScannedText = "";
 let scanFailed = false;
+// Monotonic id so a slower earlier scan can't stomp a newer result.
+let scanSeq = 0;
 let scanTimer: ReturnType<typeof setTimeout> | undefined;
 let repositionQueued = false;
 
@@ -86,6 +92,16 @@ function paint(extracted: ExtractedText): void {
   } else {
     clearHighlights();
   }
+  // Be honest about model state: never claim "no PII detected" when contextual
+  // PII (names, addresses) wasn't actually scanned.
+  if (lastSpans.model === "error") {
+    setChip({ kind: "limited" }, anchor);
+    return;
+  }
+  if (lastSpans.model !== "ready") {
+    setChip({ kind: "loading" }, anchor);
+    return;
+  }
   setChip(
     lastSpans.spans.length > 0
       ? { kind: "found", count: lastSpans.spans.length }
@@ -100,16 +116,19 @@ async function runScan(): Promise<void> {
   }
   const extracted = extractComposerText(composer);
   if (!settings.enabled || extracted.text.trim().length === 0) {
-    lastSpans = { ok: true, spans: [] };
+    lastSpans = { ok: true, spans: [], model: lastSpans.model };
     lastScannedText = extracted.text;
     scanFailed = false;
     paint(extracted);
     return;
   }
+  scanSeq += 1;
+  const seq = scanSeq;
   const response = (await chrome.runtime
     .sendMessage({ target: "background", kind: "scan", text: extracted.text })
     .catch(() => null)) as ScanResponse | null;
-  if (!composer?.isConnected) {
+  // Drop this result if the composer went away or a newer scan superseded it.
+  if (!composer?.isConnected || seq !== scanSeq) {
     return;
   }
   if (response?.ok) {
@@ -117,7 +136,7 @@ async function runScan(): Promise<void> {
     lastScannedText = extracted.text;
     scanFailed = false;
   } else {
-    lastSpans = { ok: true, spans: [] };
+    lastSpans = { ok: true, spans: [], model: lastSpans.model };
     scanFailed = true;
   }
   paint(extractComposerText(composer));
@@ -173,7 +192,7 @@ function reconcile(): void {
   const { text } = extractComposerText(composer);
   if (text.trim().length === 0) {
     if (lastSpans.spans.length > 0 || scanFailed || lastScannedText !== "") {
-      lastSpans = { ok: true, spans: [] };
+      lastSpans = { ok: true, spans: [], model: lastSpans.model };
       lastScannedText = "";
       scanFailed = false;
       paint({ text: "", segments: [] });
@@ -244,6 +263,7 @@ function relayProtectRequests(): void {
           ok: response.ok,
           text: response.ok ? response.text : undefined,
           error: response.ok ? undefined : response.error,
+          degraded: response.ok ? response.degraded : undefined,
         });
       })()
     );

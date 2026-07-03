@@ -94,12 +94,14 @@ what it does *not* cover:
 - **Model integrity is not pinned.** The weights are fetched from HuggingFace
   at install with no revision pin or hash check; the ORT wasm runtime *is*
   bundled locally (MV3-compliant). A tampered model would degrade contextual
-  detection silently, though local heuristics (SSN, card, email, phone, IP)
-  still apply.
-- **Degraded mode is silent-ish.** If the model can't load, enforcement drops
-  to structured-PII heuristics only (names/addresses are missed); the popup
-  reports the model error, but the composer chip does not distinguish degraded
-  from full coverage.
+  detection silently, though local heuristics (SSN, credit card, email, IP,
+  URL) still apply.
+- **Degraded mode.** If the model can't load, only structured-PII heuristics
+  run (SSN, credit card, email, IP, URL). Names, addresses, and **phone
+  numbers** are model-only and are missed. In this state the composer chip
+  shows "limited — model offline" and, if you have "block sending if the scan
+  fails" on (the default), sends are blocked rather than sent with partial
+  coverage. Turn that setting off to send with heuristics-only protection.
 - **Adapters are the maintenance surface.** Host sites change their DOM and API
   paths; `src/sites/` needs updating when they do. Enforcement fails closed by
   default (unreadable or unrecognized message bodies block the send).

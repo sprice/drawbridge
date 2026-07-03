@@ -17,7 +17,14 @@ const freshPattern = (): RegExp => new RegExp(PLACEHOLDER_PATTERN.source, "g");
 const NEVER_TOUCH = '[contenteditable="true"], [data-drawbridge]';
 
 // Nodes we've written (or decided not to change), so we don't reprocess them.
+// `processed` tracks reveal; `maskedTo` tracks mask — kept separate so toggling
+// revealOwnMessages can re-transform a node the other pass already handled.
 const processed = new WeakMap<Text, string>();
+const maskedTo = new WeakMap<Text, string>();
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 // Per-conversation value -> token map for masking user messages, populated at
 // send time from the (raw, tokenized) pair the protect round-trip produced.
@@ -109,18 +116,23 @@ function deriveMaskPairs(raw: string, tokenized: string): [string, string][] {
 }
 
 function maskNode(node: Text, map: Map<string, string>): void {
-  let data = node.data;
-  // Longest values first so a short value can't corrupt a longer one or a token.
-  const values = Array.from(map.keys()).sort((a, b) => b.length - a.length);
-  for (const value of values) {
-    const token = map.get(value);
-    if (token !== undefined && value.length > 0 && data.includes(value)) {
-      data = data.split(value).join(token);
+  const values = Array.from(map.keys())
+    .filter((value) => value.length > 0)
+    // Longest-first so the alternation prefers the longer value at each spot.
+    .sort((a, b) => b.length - a.length);
+  if (values.length > 0) {
+    // One left-to-right pass. A split/join loop re-scanned its own output, so a
+    // short value (e.g. a building number "2") matched the digit inside a token
+    // it had just inserted ("[BUILDING_NUMBER_2]"), corrupting it and looping
+    // forever. replace() never re-scans inserted text, so this can't happen.
+    const pattern = new RegExp(values.map(escapeRegExp).join("|"), "g");
+    const out = node.data.replace(pattern, (match) => map.get(match) ?? match);
+    if (out !== node.data) {
+      node.data = out;
     }
   }
-  if (data !== node.data) {
-    node.data = data;
-  }
+  // Record what we produced so the observer skips our own write (loop guard).
+  maskedTo.set(node, node.data);
 }
 
 function maskContainer(container: Element, map: Map<string, string>): void {
@@ -305,9 +317,11 @@ export function startRevealObserver(
       return;
     }
     const conversationId = getConversationId();
-    // Default: mask the user's own messages (real values -> tokens).
+    // Default: mask the user's own messages (real values -> tokens). Skip if we
+    // already produced this exact text, so masking never re-runs on its own
+    // output.
     if (isUserMessage(node) && !revealOwnMessages) {
-      if (conversationId !== null) {
+      if (conversationId !== null && maskedTo.get(node) !== node.data) {
         const map = maskByConversation.get(conversationId);
         if (map) {
           maskNode(node, map);

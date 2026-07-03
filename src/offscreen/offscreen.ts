@@ -123,9 +123,9 @@ function trimSpansAtNewline(text: string, spans: readonly Span[]): Span[] {
 
 // Resolves to [] when the model is unavailable rather than throwing, so
 // guard.protect() still applies its synchronous heuristic layer (SSN, card,
-// email, phone, IP). Enforcement degrades to structured-PII-only instead of
-// blocking every send forever — matching what the popup reports on model
-// error. Contextual PII (names, addresses) is missed while the model is down.
+// email, IP, URL — NOT phone, which is model-only). Enforcement degrades to
+// structured-PII-only; callers see `degraded`/`model` and can fail closed.
+// Contextual PII (names, addresses, phone) is missed while the model is down.
 const nerDetector: NerDetector = async (text) => {
   try {
     return trimSpansAtNewline(
@@ -154,7 +154,7 @@ async function scan(text: string): Promise<ScanResponse> {
   const spans: EntitySpan[] = mergeSpans([...heuristicSpans, ...nerSpans])
     .filter((span) => shouldRedact(span.label))
     .map(({ start, end, label }) => ({ start, end, label }));
-  return { ok: true, spans };
+  return { ok: true, spans, model: modelState };
 }
 
 async function protect(
@@ -163,7 +163,14 @@ async function protect(
 ): Promise<ProtectResponse> {
   const guard = await guardFor(conversationId);
   const result = await guard.protect(text);
-  return { ok: true, text: result.text, placeholders: result.placeholders };
+  // guard.protect awaits the classifier, so by now the model is "ready" or has
+  // settled to "error"; anything but ready means only heuristics ran.
+  return {
+    ok: true,
+    text: result.text,
+    placeholders: result.placeholders,
+    degraded: modelState !== "ready",
+  };
 }
 
 async function reveal(

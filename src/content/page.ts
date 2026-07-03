@@ -51,7 +51,15 @@ if (adapter && !patchedWindow.__drawbridgePatched) {
     }
     pending.delete(data.id);
     if (data.ok && typeof data.text === "string") {
-      entry.resolve(data.text);
+      // Model unavailable + user asked to block on failure => fail closed
+      // rather than send with only structured-PII heuristics applied.
+      if (data.degraded && settings.blockOnFailure) {
+        entry.reject(
+          new Error("model unavailable — names and addresses were not scanned")
+        );
+      } else {
+        entry.resolve(data.text);
+      }
     } else {
       entry.reject(new Error(data.error ?? "protect failed"));
     }

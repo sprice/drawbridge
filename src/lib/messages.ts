@@ -40,13 +40,22 @@ export interface Failure {
 }
 
 export type ScanResponse =
-  | { readonly ok: true; readonly spans: readonly EntitySpan[] }
+  | {
+      readonly ok: true;
+      readonly spans: readonly EntitySpan[];
+      // The model state at scan time, so the UI can be honest about whether
+      // contextual PII (names, addresses) was actually scanned.
+      readonly model: ModelState;
+    }
   | Failure;
 export type ProtectResponse =
   | {
       readonly ok: true;
       readonly text: string;
       readonly placeholders: readonly string[];
+      // True when the model was unavailable and only structured-PII heuristics
+      // ran, so the caller can fail closed if the user asked to block on failure.
+      readonly degraded: boolean;
     }
   | Failure;
 export type RevealResponse =

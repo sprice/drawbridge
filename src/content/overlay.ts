@@ -7,6 +7,7 @@ export type ChipState =
   | { readonly kind: "clean" }
   | { readonly kind: "loading" }
   | { readonly kind: "found"; readonly count: number }
+  | { readonly kind: "limited" }
   | { readonly kind: "error" };
 
 const Z_INDEX = "2147483646";
@@ -95,6 +96,7 @@ export function setChip(state: ChipState, anchor: DOMRect | null): void {
     clean: ["rgba(29, 158, 117, 0.12)", "rgb(15, 110, 86)"],
     loading: ["rgba(120, 120, 120, 0.12)", "rgb(95, 94, 90)"],
     found: ["rgba(234, 159, 39, 0.2)", "rgb(133, 79, 11)"],
+    limited: ["rgba(234, 159, 39, 0.2)", "rgb(133, 79, 11)"],
     error: ["rgba(226, 75, 74, 0.15)", "rgb(163, 45, 45)"],
   };
   const labels: Record<Exclude<ChipState["kind"], "hidden">, string> = {
@@ -102,6 +104,7 @@ export function setChip(state: ChipState, anchor: DOMRect | null): void {
     clean: "Drawbridge • no PII detected",
     loading: "Drawbridge • loading model…",
     found: "", // set below with the live count
+    limited: "Drawbridge • limited — model offline, names not scanned",
     error: "Drawbridge • scan failed",
   };
 
