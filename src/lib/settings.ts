@@ -1,11 +1,17 @@
 export interface Settings {
   readonly blockOnFailure: boolean;
   readonly enabled: boolean;
+  /**
+   * Show the real values in your own sent messages instead of the placeholder
+   * tokens. Default false: tokens stay visible so the redaction is obvious.
+   */
+  readonly revealOwnMessages: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   enabled: true,
   blockOnFailure: true,
+  revealOwnMessages: false,
 };
 
 const SETTINGS_KEY = "settings";

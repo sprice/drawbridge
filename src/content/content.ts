@@ -24,7 +24,11 @@ import {
   setChip,
   showBanner,
 } from "./overlay";
-import { noteProtected, startRevealObserver } from "./reveal";
+import {
+  noteProtected,
+  setRevealOwnMessages,
+  startRevealObserver,
+} from "./reveal";
 
 const SCAN_DEBOUNCE_MS = 300;
 const COMPOSER_POLL_MS = 1000;
@@ -251,9 +255,11 @@ async function init(): Promise<void> {
     return;
   }
   settings = await loadSettings();
+  setRevealOwnMessages(settings.revealOwnMessages);
   pushSettings();
   onSettingsChanged((next) => {
     settings = next;
+    setRevealOwnMessages(next.revealOwnMessages);
     pushSettings();
     fireAndForget(runScan());
   });

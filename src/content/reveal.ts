@@ -27,6 +27,22 @@ const maskByConversation = new Map<string, Map<string, string>>();
 // (the user's own messages). Set by startRevealObserver.
 let keepTokensSelector: string | undefined;
 
+// When true, the user opted to see real values in their own messages, so those
+// containers are revealed like assistant replies instead of masked.
+let revealOwnMessages = false;
+
+// Assigned by startRevealObserver; re-runs the transform over user messages
+// after the toggle flips so already-rendered bubbles switch immediately.
+let refreshUserMessages: (() => void) | null = null;
+
+export function setRevealOwnMessages(value: boolean): void {
+  if (revealOwnMessages === value) {
+    return;
+  }
+  revealOwnMessages = value;
+  refreshUserMessages?.();
+}
+
 function matchesSelector(node: Text, selector: string): boolean {
   const parent = node.parentElement;
   return parent !== null && parent.closest(selector) !== null;
@@ -128,7 +144,9 @@ export function noteProtected(
   for (const [value, token] of pairs) {
     map.set(value, token);
   }
-  if (keepTokensSelector) {
+  // If the user chose to see real values, leave the optimistic render alone and
+  // let the reveal pass restore values once claude.ai reconciles to tokens.
+  if (!revealOwnMessages && keepTokensSelector) {
     for (const container of document.querySelectorAll(keepTokensSelector)) {
       maskContainer(container, map);
     }
@@ -154,11 +172,12 @@ export function startRevealObserver(
   const MAX_FLUSH_RETRIES = 6;
 
   const isRevealTarget = (node: Text): boolean => {
-    if (
-      !node.isConnected ||
-      matchesSelector(node, NEVER_TOUCH) ||
-      isUserMessage(node)
-    ) {
+    if (!node.isConnected || matchesSelector(node, NEVER_TOUCH)) {
+      return false;
+    }
+    // User messages are revealed only when the user opted in; otherwise their
+    // tokens stay visible (masking handles their real values).
+    if (isUserMessage(node) && !revealOwnMessages) {
       return false;
     }
     if (processed.get(node) === node.data) {
@@ -253,7 +272,8 @@ export function startRevealObserver(
       return;
     }
     const conversationId = getConversationId();
-    if (isUserMessage(node)) {
+    // Default: mask the user's own messages (real values -> tokens).
+    if (isUserMessage(node) && !revealOwnMessages) {
       if (conversationId !== null) {
         const map = maskByConversation.get(conversationId);
         if (map) {
@@ -262,6 +282,7 @@ export function startRevealObserver(
       }
       return;
     }
+    // Otherwise reveal (assistant replies, or user messages when opted in).
     // Without a conversation there is no table to resolve against; drop the
     // node rather than guess. It re-enqueues on the next mutation.
     if (conversationId === null || !isRevealTarget(node)) {
@@ -297,6 +318,15 @@ export function startRevealObserver(
       }
     }
   });
+
+  refreshUserMessages = () => {
+    if (!keepTokensSelector) {
+      return;
+    }
+    for (const container of document.querySelectorAll(keepTokensSelector)) {
+      collect(container);
+    }
+  };
 
   observer.observe(document.body, {
     childList: true,

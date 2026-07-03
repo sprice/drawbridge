@@ -57,6 +57,13 @@ h1 {
   cursor: pointer;
 }
 
+.hint {
+  margin: -2px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: color-mix(in srgb, currentcolor 55%, transparent);
+}
+
 .counter {
   padding-top: 10px;
   margin: 10px 0 0;

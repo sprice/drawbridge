@@ -14,6 +14,7 @@ const dot = element<HTMLSpanElement>("dot");
 const statusLine = element<HTMLParagraphElement>("status-line");
 const enabledInput = element<HTMLInputElement>("enabled");
 const blockInput = element<HTMLInputElement>("block");
+const revealOwnInput = element<HTMLInputElement>("reveal-own");
 const count = element<HTMLElement>("count");
 
 async function refreshStatus(): Promise<void> {
@@ -64,17 +65,20 @@ async function init(): Promise<void> {
   const settings = await loadSettings();
   enabledInput.checked = settings.enabled;
   blockInput.checked = settings.blockOnFailure;
+  revealOwnInput.checked = settings.revealOwnMessages;
 
   const persist = () => {
     fireAndForget(
       saveSettings({
         enabled: enabledInput.checked,
         blockOnFailure: blockInput.checked,
+        revealOwnMessages: revealOwnInput.checked,
       })
     );
   };
   enabledInput.addEventListener("change", persist);
   blockInput.addEventListener("change", persist);
+  revealOwnInput.addEventListener("change", persist);
 
   await refreshStatus();
   setInterval(() => {

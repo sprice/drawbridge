@@ -2,7 +2,7 @@
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "extends": ["ultracite/biome/core"],
   "files": {
-    "includes": ["src/**", "build.mjs", "*.json", "*.jsonc"]
+    "includes": ["src/**", "build.mjs", "*.json", "*.jsonc", "!**/*.svg"]
   },
   "javascript": {
     "globals": ["chrome"]

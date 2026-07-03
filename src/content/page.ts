@@ -22,7 +22,11 @@ const adapter = adapterForHost(window.location.host);
 if (adapter && !patchedWindow.__drawbridgePatched) {
   patchedWindow.__drawbridgePatched = true;
 
-  let settings: Settings = { enabled: true, blockOnFailure: true };
+  let settings: Settings = {
+    enabled: true,
+    blockOnFailure: true,
+    revealOwnMessages: false,
+  };
   let nextRequestId = 1;
   const pending = new Map<
     number,
