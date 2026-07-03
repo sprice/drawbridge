@@ -10,6 +10,17 @@ Drawbridge restores the real values locally when replies render.
 **Supported sites:** claude.ai (first surface — the architecture is
 site-agnostic; see "Adding a site" below).
 
+As you type, detected PII is highlighted and the chip shows what will be
+protected on send:
+
+![Drawbridge highlighting a name in the claude.ai composer, with a "2 items protected" chip](docs/composer.png)
+
+Your sent message keeps the placeholder tokens — the site only ever received
+those — while the assistant's reply is restored to the real values on your
+device:
+
+![A sent message showing placeholder tokens, with the assistant's reply revealed to the real name](docs/conversation.png)
+
 ## How it works
 
 ```text
