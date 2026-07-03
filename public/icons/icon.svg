@@ -1,13 +1,8 @@
 <svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">
-  <rect fill="#BE613A" height="128" rx="28" width="128" />
+  <rect width="128" height="128" rx="28" fill="#BE613A"/>
   <g fill="#F6F1E7">
-    <rect height="14" rx="4" width="104" x="12" y="46" />
-    <rect height="42" width="88" x="20" y="58" />
+    <rect x="12" y="37" width="104" height="14" rx="4"/>
+    <rect x="20" y="49" width="88" height="42"/>
   </g>
-  <path d="M42 100 V82 a22 22 0 0 1 44 0 V100 Z" fill="#BE613A" />
-  <g stroke="#F6F1E7" stroke-linecap="round" stroke-width="5">
-    <line x1="20" x2="46" y1="110" y2="110" />
-    <line x1="54" x2="74" y1="110" y2="110" />
-    <line x1="82" x2="108" y1="110" y2="110" />
-  </g>
+  <path d="M42 91 V73 a22 22 0 0 1 44 0 V91 Z" fill="#BE613A"/>
 </svg>
