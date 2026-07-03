@@ -23,6 +23,13 @@ const processed = new WeakMap<Text, string>();
 // send time from the (raw, tokenized) pair the protect round-trip produced.
 const maskByConversation = new Map<string, Map<string, string>>();
 
+// The inverse (token -> value), used to reveal known tokens synchronously in
+// the observer callback with no round-trip. That is what stops the streaming
+// assistant reply from strobing between tokens and values: an async reveal
+// paints the token before each replacement lands; a synchronous one replaces
+// it before paint.
+const revealByConversation = new Map<string, Map<string, string>>();
+
 // Container selector whose tokens stay visible and whose real values get masked
 // (the user's own messages). Set by startRevealObserver.
 let keepTokensSelector: string | undefined;
@@ -125,6 +132,26 @@ function maskContainer(container: Element, map: Map<string, string>): void {
   }
 }
 
+// Reveal known tokens in place, synchronously. Tokens include their brackets so
+// [GIVEN_NAME_1] can't partial-match [GIVEN_NAME_11]. Returns true when no
+// resolvable tokens remain (nothing left for the async fallback to do).
+function revealNodeLocally(node: Text, map: Map<string, string>): boolean {
+  let out = node.data;
+  for (const [token, value] of map) {
+    if (out.includes(token)) {
+      out = out.split(token).join(value);
+    }
+  }
+  const fullyResolved = !freshPattern().test(out);
+  if (out !== node.data) {
+    node.data = out;
+    if (fullyResolved) {
+      processed.set(node, out);
+    }
+  }
+  return fullyResolved;
+}
+
 // Record a completed protection so the user's rendered message can be masked.
 // Called from the content script when a send's protect round-trip returns.
 export function noteProtected(
@@ -141,8 +168,14 @@ export function noteProtected(
     map = new Map();
     maskByConversation.set(conversationId, map);
   }
+  let revealMap = revealByConversation.get(conversationId);
+  if (!revealMap) {
+    revealMap = new Map();
+    revealByConversation.set(conversationId, revealMap);
+  }
   for (const [value, token] of pairs) {
     map.set(value, token);
+    revealMap.set(token, value);
   }
   // If the user chose to see real values, leave the optimistic render alone and
   // let the reveal pass restore values once claude.ai reconciles to tokens.
@@ -286,6 +319,13 @@ export function startRevealObserver(
     // Without a conversation there is no table to resolve against; drop the
     // node rather than guess. It re-enqueues on the next mutation.
     if (conversationId === null || !isRevealTarget(node)) {
+      return;
+    }
+    // Fast path: reveal known tokens synchronously, before paint, so streaming
+    // replies never flash the token. Only fall back to the async offscreen
+    // reveal for tokens not seen this session (e.g. reloaded history).
+    const revealMap = revealByConversation.get(conversationId);
+    if (revealMap && revealNodeLocally(node, revealMap)) {
       return;
     }
     pinned.set(node, conversationId);
