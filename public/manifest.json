@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Drawbridge",
-  "version": "0.1.0",
-  "description": "On-device PII pseudonymization for AI chat sites, powered by the Rampart model. Real values never leave your machine. Supports claude.ai.",
+  "version": "0.1.1",
+  "description": "On-device PII pseudonymization for AI chat, powered by the Rampart model. Real values never leave your machine.",
   "minimum_chrome_version": "121",
   "icons": {
     "16": "icons/icon-16.png",
