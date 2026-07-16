@@ -45,6 +45,13 @@ if (adapter && !patchedWindow.__drawbridgePatched) {
       settings = data.settings;
       return;
     }
+    if (data.kind === "conversation-alias") {
+      adapter.registerConversationAlias?.(
+        data.conversationId,
+        data.siteConversationId
+      );
+      return;
+    }
     const entry = pending.get(data.id);
     if (!entry) {
       return;
@@ -172,7 +179,11 @@ if (adapter && !patchedWindow.__drawbridgePatched) {
     }
 
     const bodyText = await readBody(input, init).catch(() => null);
-    const decision = adapter.protectDecision(url, bodyText);
+    const decision = adapter.protectDecision(
+      url,
+      bodyText,
+      window.location.pathname
+    );
     if (decision.kind === "skip") {
       return await originalFetch(input, init);
     }

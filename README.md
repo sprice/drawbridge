@@ -7,8 +7,7 @@ on-device model plus deterministic recognizers. Real values never leave your
 machine: the site sees stable placeholder tokens like `[GIVEN_NAME_1]`, and
 Drawbridge restores the real values locally when replies render.
 
-**Supported sites:** claude.ai (first surface — the architecture is
-site-agnostic; see "Adding a site" below).
+**Supported sites:** claude.ai and chatgpt.com.
 
 As you type, detected PII is highlighted and the chip shows what will be
 protected on send:
@@ -87,12 +86,13 @@ what it does *not* cover:
 - **Alpha model.** Rampart is ~98.4% recall — a first line of defense, not a
   guarantee. Roughly 1 in 60 entities can slip through.
 - **Text messages only.** The composer's typed text is scanned. Attachments,
-  file uploads, and pasted content that claude.ai turns into an uploaded file
-  travel through separate endpoints the guard does not rewrite, so PII in an
-  attachment leaves unprotected. Images and screenshots are never scanned.
+  file uploads, and pasted content that a supported site turns into an uploaded
+  file travel through separate endpoints the guard does not rewrite, so PII in
+  an attachment leaves unprotected. Images and screenshots are never scanned.
 - **Enforcement covers `fetch` only.** The guard wraps `window.fetch`. If a
   site ever sends a message via `XMLHttpRequest`, `sendBeacon`, a WebSocket, or
-  a worker, that path is not intercepted. (claude.ai uses `fetch` today.)
+  a worker, that path is not intercepted. (Both supported sites use `fetch`
+  for text messages today.)
 - **The page is trusted.** Interception runs in the page's MAIN world and talks
   to the extension over `window.postMessage`, which other scripts on the page
   can observe or forge. Drawbridge cannot protect you on a compromised page.
@@ -120,7 +120,7 @@ what it does *not* cover:
 ## Roadmap
 
 - Click a highlight → per-entity popover (allow once / always allow)
-- More site adapters (ChatGPT, Gemini)
+- More site adapters (Gemini and others)
 - Persist session tables (needs an export/import API upstream)
 - Paste interception with a review banner
 - Per-entity-type toggles in the popup

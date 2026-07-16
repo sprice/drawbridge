@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Drawbridge",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "On-device PII pseudonymization for AI chat, powered by the Rampart model. Real values never leave your machine.",
   "minimum_chrome_version": "121",
   "icons": {
@@ -25,18 +25,19 @@
   "permissions": ["storage", "offscreen", "scripting"],
   "host_permissions": [
     "https://claude.ai/*",
+    "https://chatgpt.com/*",
     "https://huggingface.co/*",
     "https://*.huggingface.co/*",
     "https://*.hf.co/*"
   ],
   "content_scripts": [
     {
-      "matches": ["https://claude.ai/*"],
+      "matches": ["https://claude.ai/*", "https://chatgpt.com/*"],
       "js": ["content.js"],
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://claude.ai/*"],
+      "matches": ["https://claude.ai/*", "https://chatgpt.com/*"],
       "js": ["page.js"],
       "run_at": "document_start",
       "world": "MAIN"

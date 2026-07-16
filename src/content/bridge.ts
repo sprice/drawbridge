@@ -39,6 +39,14 @@ export type ContentToPage =
     }
   | {
       readonly source: typeof CONTENT_SOURCE;
+      readonly kind: "conversation-alias";
+      /** Existing Drawbridge key used before the site assigned its ID. */
+      readonly conversationId: string;
+      /** Permanent conversation ID that should resolve to that key. */
+      readonly siteConversationId: string;
+    }
+  | {
+      readonly source: typeof CONTENT_SOURCE;
       readonly kind: "protect-result";
       readonly id: number;
       readonly ok: boolean;

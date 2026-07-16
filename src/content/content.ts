@@ -7,6 +7,7 @@ import {
   type Settings,
 } from "../lib/settings";
 import { adapterForHost } from "../sites";
+import type { ChipPlacement } from "../sites/types";
 import {
   CONTENT_SOURCE,
   type ContentToPage,
@@ -51,9 +52,44 @@ let scanFailed = false;
 let scanSeq = 0;
 let scanTimer: ReturnType<typeof setTimeout> | undefined;
 let repositionQueued = false;
+// Some sites assign a permanent conversation ID only after the first send.
+// Until that SPA navigation lands, reveal/mask uses the provisional request
+// key. Once the real ID appears, register it in both isolated and MAIN worlds
+// so future sends keep using the same placeholder table.
+let pendingConversationAlias: string | null = null;
+
+function getChipPlacement(): ChipPlacement | null {
+  if (!composer?.isConnected) {
+    return null;
+  }
+  const placement = adapter?.chipPlacement?.(composer);
+  if (placement) {
+    return placement;
+  }
+  const rect = composer.getBoundingClientRect();
+  return { bottom: rect.top - 28, right: rect.right };
+}
 
 function getConversationId(): string | null {
-  return adapter?.conversationId(window.location.pathname) ?? null;
+  const conversationId =
+    adapter?.conversationId(window.location.pathname) ?? null;
+  if (
+    conversationId &&
+    pendingConversationAlias &&
+    adapter?.registerConversationAlias
+  ) {
+    const provisionalId = pendingConversationAlias;
+    pendingConversationAlias = null;
+    adapter.registerConversationAlias(provisionalId, conversationId);
+    postToPage({
+      source: CONTENT_SOURCE,
+      kind: "conversation-alias",
+      conversationId: provisionalId,
+      siteConversationId: conversationId,
+    });
+    return provisionalId;
+  }
+  return conversationId ?? pendingConversationAlias;
 }
 
 function postToPage(message: ContentToPage): void {
@@ -65,8 +101,7 @@ function pushSettings(): void {
 }
 
 function paint(extracted: ExtractedText): void {
-  const anchor =
-    composer?.isConnected === true ? composer.getBoundingClientRect() : null;
+  const anchor = getChipPlacement();
   if (!(settings.enabled && anchor)) {
     clearHighlights();
     setChip(settings.enabled ? { kind: "hidden" } : { kind: "off" }, anchor);
@@ -162,6 +197,16 @@ function reposition(): void {
   });
 }
 
+function observeThemeChanges(): void {
+  const observer = new MutationObserver(reposition);
+  const options: MutationObserverInit = {
+    attributes: true,
+    attributeFilter: ["class", "data-theme", "style"],
+  };
+  observer.observe(document.documentElement, options);
+  observer.observe(document.body, options);
+}
+
 function attachComposer(): void {
   // The composer unmounts on navigation to a composer-less view; clear our UI
   // so a stale chip doesn't float where the composer used to be.
@@ -223,11 +268,17 @@ function relayProtectRequests(): void {
         "Drawbridge blocked this message: the PII scan did not complete. " +
           "Check the Drawbridge popup for model status, or disable blocking there."
       );
-      setChip({ kind: "error" }, composer?.getBoundingClientRect() ?? null);
+      setChip({ kind: "error" }, getChipPlacement());
       return;
     }
     if (data.kind !== "protect") {
       return;
+    }
+    if (
+      adapter?.registerConversationAlias &&
+      adapter.conversationId(window.location.pathname) === null
+    ) {
+      pendingConversationAlias = data.conversationId;
     }
     fireAndForget(
       (async () => {
@@ -291,6 +342,7 @@ async function init(): Promise<void> {
   setInterval(pollTick, COMPOSER_POLL_MS);
   window.addEventListener("scroll", reposition, true);
   window.addEventListener("resize", reposition);
+  observeThemeChanges();
 
   // Warm the model as soon as the user is on a supported site so the first
   // send never waits for a cold load. Fire-and-forget: the composer UI must

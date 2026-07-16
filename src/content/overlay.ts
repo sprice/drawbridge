@@ -1,6 +1,8 @@
 // All Drawbridge UI is fixed-position elements marked data-drawbridge, so
 // the reveal observer can skip them and the host site's styles never apply.
 
+import type { ChipPlacement } from "../sites/types";
+
 export type ChipState =
   | { readonly kind: "hidden" }
   | { readonly kind: "off" }
@@ -13,6 +15,34 @@ export type ChipState =
 const Z_INDEX = "2147483646";
 const HIGHLIGHT_BG = "rgba(234, 159, 39, 0.28)";
 const HIGHLIGHT_BORDER = "1.5px dotted rgb(180, 117, 23)";
+
+type VisibleChipState = Exclude<ChipState["kind"], "hidden">;
+type ChipTheme = "dark" | "light";
+type ChipColors = readonly [background: string, color: string];
+
+// Solid theme-aware surfaces keep every small-text combination comfortably
+// above WCAG AA (the lowest pair is 6.67:1) on both host applications.
+export const CHIP_COLORS: Record<
+  ChipTheme,
+  Record<VisibleChipState, ChipColors>
+> = {
+  light: {
+    off: ["#eceae5", "#44423e"],
+    clean: ["#ddf4eb", "#075e49"],
+    loading: ["#eceae5", "#44423e"],
+    found: ["#f8e4c0", "#744207"],
+    limited: ["#f8e4c0", "#744207"],
+    error: ["#f8dedc", "#842a2c"],
+  },
+  dark: {
+    off: ["#353532", "#f1efe8"],
+    clean: ["#123f35", "#b5ead9"],
+    loading: ["#353532", "#f1efe8"],
+    found: ["#4a3217", "#ffd89a"],
+    limited: ["#4a3217", "#ffd89a"],
+    error: ["#512727", "#ffc7c2"],
+  },
+};
 
 let highlightContainer: HTMLDivElement | null = null;
 let chip: HTMLDivElement | null = null;
@@ -69,7 +99,11 @@ function ensureChip(): HTMLDivElement {
     "gap: 6px",
     "padding: 3px 10px",
     "border-radius: 999px",
-    "font: 500 12px/1.4 system-ui, sans-serif",
+    "max-width: calc(100vw - 16px)",
+    "overflow: hidden",
+    "font: 600 12px/1.4 system-ui, sans-serif",
+    "text-overflow: ellipsis",
+    "white-space: nowrap",
     "pointer-events: auto",
     "cursor: default",
     "user-select: none",
@@ -81,25 +115,37 @@ function ensureChip(): HTMLDivElement {
   return element;
 }
 
-export function setChip(state: ChipState, anchor: DOMRect | null): void {
+function themeForPage(): ChipTheme {
+  const bodyScheme = getComputedStyle(document.body).colorScheme;
+  if (bodyScheme === "dark") {
+    return "dark";
+  }
+  if (bodyScheme === "light") {
+    return "light";
+  }
+
+  const background = getComputedStyle(document.body).backgroundColor;
+  const channels = background
+    .match(/[\d.]+/g)
+    ?.slice(0, 3)
+    .map(Number);
+  if (!channels || channels.length < 3) {
+    return "light";
+  }
+  const [red = 255, green = 255, blue = 255] = channels;
+  // Perceived brightness is enough for theme selection; the palette itself is
+  // contrast-tested independently against its solid background.
+  return (red * 299 + green * 587 + blue * 114) / 1000 < 128 ? "dark" : "light";
+}
+
+export function setChip(state: ChipState, anchor: ChipPlacement | null): void {
   const element = ensureChip();
   if (state.kind === "hidden" || !anchor) {
     element.style.display = "none";
     return;
   }
 
-  const styles: Record<
-    Exclude<ChipState["kind"], "hidden">,
-    [string, string]
-  > = {
-    off: ["rgba(120, 120, 120, 0.12)", "rgb(95, 94, 90)"],
-    clean: ["rgba(29, 158, 117, 0.12)", "rgb(15, 110, 86)"],
-    loading: ["rgba(120, 120, 120, 0.12)", "rgb(95, 94, 90)"],
-    found: ["rgba(234, 159, 39, 0.2)", "rgb(133, 79, 11)"],
-    limited: ["rgba(234, 159, 39, 0.2)", "rgb(133, 79, 11)"],
-    error: ["rgba(226, 75, 74, 0.15)", "rgb(163, 45, 45)"],
-  };
-  const labels: Record<Exclude<ChipState["kind"], "hidden">, string> = {
+  const labels: Record<VisibleChipState, string> = {
     off: "Drawbridge off",
     clean: "Drawbridge • no PII detected",
     loading: "Drawbridge • loading model…",
@@ -108,7 +154,7 @@ export function setChip(state: ChipState, anchor: DOMRect | null): void {
     error: "Drawbridge • scan failed",
   };
 
-  const [background, color] = styles[state.kind];
+  const [background, color] = CHIP_COLORS[themeForPage()][state.kind];
   element.style.background = background;
   element.style.color = color;
   element.textContent =
@@ -120,14 +166,13 @@ export function setChip(state: ChipState, anchor: DOMRect | null): void {
   element.title =
     "Drawbridge pseudonymizes detected PII on-device (via the Rampart model) before your message is sent. The site sees stable placeholder tokens instead of real values.";
 
-  // Float clearly above the composer's top edge, right-aligned to it, with a
-  // gap so it sits fully outside the input. Anchoring by the chip's bottom
-  // keeps the gap consistent regardless of chip height.
+  // The site adapter supplies viewport coordinates so apps whose editable
+  // region is narrower than the full input (ChatGPT) can align to the surface.
   element.style.display = "inline-flex";
   element.style.left = "auto";
   element.style.top = "auto";
   element.style.right = `${Math.max(8, window.innerWidth - anchor.right)}px`;
-  element.style.bottom = `${Math.max(8, window.innerHeight - anchor.top + 28)}px`;
+  element.style.bottom = `${Math.max(8, window.innerHeight - anchor.bottom)}px`;
 }
 
 let bannerTimer: ReturnType<typeof setTimeout> | undefined;

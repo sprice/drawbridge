@@ -28,7 +28,15 @@ export type ProtectDecision =
   | { readonly kind: "skip" }
   | { readonly kind: "unprotectable"; readonly reason: string };
 
+/** Viewport coordinates for the chip's right edge and bottom edge. */
+export interface ChipPlacement {
+  readonly bottom: number;
+  readonly right: number;
+}
+
 export interface SiteAdapter {
+  /** Site-specific chip placement when the editable area is not the full input. */
+  readonly chipPlacement?: (composer: HTMLElement) => ChipPlacement;
   /** Conversation key for the current page, if one is identifiable. */
   readonly conversationId: (pathname: string) => string | null;
   /** The message composer element, if present on the current page. */
@@ -58,6 +66,16 @@ export interface SiteAdapter {
    */
   readonly protectDecision: (
     url: string,
-    bodyText: string | null
+    bodyText: string | null,
+    pathname: string
   ) => ProtectDecision;
+  /**
+   * Register a site conversation ID as an alias for an existing Drawbridge
+   * conversation key. ChatGPT needs this when a new chat starts at `/` and
+   * only receives its permanent `/c/<id>` URL after the first send.
+   */
+  readonly registerConversationAlias?: (
+    conversationId: string,
+    siteConversationId: string
+  ) => void;
 }

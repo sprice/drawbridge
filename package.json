@@ -1,8 +1,8 @@
 {
   "name": "drawbridge-extension",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
-  "description": "Drawbridge: on-device PII pseudonymization for AI chat sites, powered by the Rampart model. claude.ai is the first supported site.",
+  "description": "Drawbridge: on-device PII pseudonymization for Claude and ChatGPT, powered by the Rampart model.",
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "ultracite check",
     "format": "ultracite fix",
+    "test": "node --experimental-strip-types --test test/*.test.ts",
     "check": "pnpm typecheck && pnpm lint"
   },
   "dependencies": {
